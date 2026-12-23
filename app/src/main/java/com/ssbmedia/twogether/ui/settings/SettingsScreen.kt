@@ -741,7 +741,7 @@ fun SettingsScreen(onBack: () -> Unit, onUnpaired: () -> Unit, onOpenManualEntri
                 }
                 SettingsRow(
                     label = "Check for updates automatically",
-                    subtitle = "Uses the internet just for this — everything else in Twogether stays fully offline"
+                    subtitle = "Twogether works offline. Only this and Reminders' \"Send over the internet\" switch (off by default) use the internet."
                 ) {
                     Switch(
                         checked = settings.autoUpdateCheckEnabled,
@@ -775,7 +775,7 @@ fun SettingsScreen(onBack: () -> Unit, onUnpaired: () -> Unit, onOpenManualEntri
 
             SettingsSection(title = "About") {
                 SettingsRow(label = "Version", subtitle = BuildConfig.VERSION_NAME) {}
-                SettingsRow(label = "Twogether", subtitle = "Made for the two of you 💕 — fully offline, no accounts, no servers.") {}
+                SettingsRow(label = "Twogether", subtitle = "Made for the two of you 💕 Works offline, with no accounts.") {}
                 // Quiet, permanent book-dedication-style personal credit - not tied to any account or
                 // couple, purely a personal note from the app's maker. Never gates or restricts anything.
                 Text(

@@ -1,8 +1,8 @@
 # Twogether 💛
 
-A cute, fully offline couple app. Two paired phones detect each other over
-Bluetooth (no internet, no accounts, no server — everything stays on your
-two devices) and the app tracks how much time you spend together, celebrates
+A cute couple app that works offline. Two paired phones detect each other over
+Bluetooth (no accounts, and everything stays on your two devices unless you
+turn on internet delivery for shared reminders) and the app tracks how much time you spend together, celebrates
 reunions, nudges you to take a photo after 15 minutes together, and gives you
 a shared space for date ideas, memories, and streaks.
 
@@ -47,6 +47,12 @@ a shared space for date ideas, memories, and streaks.
   unlock date.
 - **Manual entry** — add past time together (before you installed the app, or
   anything Bluetooth missed) from the Calendar screen.
+- **Reminders** — for anything: drink water, send a pic, take medicine. Each one
+  is for you, your partner or both, and repeats every few hours, rings at a set
+  time on chosen days, or rings once. Either of you can add, change or delete
+  any of them, or tap "Remind now". Changes travel over Bluetooth when you're
+  together, or within seconds from anywhere if you both turn on "Send over the
+  internet" (needs one sync together first).
 - **PIN lock** — optional, in Settings, if you want to keep the app private.
 
 ## Notes
@@ -55,9 +61,13 @@ a shared space for date ideas, memories, and streaks.
   service (you'll see a permanent notification while it's active — that's
   required by Android for reliable Bluetooth scanning, and it doubles as your
   live "together" status).
-- Nothing ever leaves your two phones — there's no server, no account, no
-  analytics, and Android's automatic app-backup is explicitly turned off so
-  none of this data can end up in a cloud backup.
+- Your data stays on your two phones: no account, no analytics. The one
+  exception is optional and off by default: Reminders' "Send over the internet"
+  passes your reminders, when they were done and nudges through the free ntfy.sh
+  relay. They are end-to-end encrypted, so the relay can't read them, but it
+  does see each phone's IP address and when messages are sent.
+- Android's automatic app-backup is explicitly turned off, so none of your data
+  can end up in a cloud backup.
 - This build targets Android 8.0 (Oreo) and up.
 
 Built and hardened through several rounds of multi-model code review and

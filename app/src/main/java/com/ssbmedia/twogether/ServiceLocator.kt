@@ -68,4 +68,5 @@ object ServiceLocator {
     val settingsStore: SettingsStore by lazy { SettingsStore(appContext) }
     val proximityStateStore: ProximityStateStore by lazy { ProximityStateStore(appContext) }
     val badgeUnlocksStore: BadgeUnlocksStore by lazy { BadgeUnlocksStore(appContext) }
+    val reminderStore: com.ssbmedia.twogether.reminders.ReminderStore by lazy { com.ssbmedia.twogether.reminders.ReminderStore(appContext) }
 }

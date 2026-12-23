@@ -33,6 +33,8 @@ import com.ssbmedia.twogether.notif.Notifications
 import com.ssbmedia.twogether.stats.StatsCalculator
 import com.ssbmedia.twogether.util.BatteryOptimization
 import com.ssbmedia.twogether.util.RelativeTime
+import com.ssbmedia.twogether.reminders.ReminderLink
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -103,7 +105,8 @@ class ProximityForegroundService : LifecycleService() {
             ServiceLocator.timeCapsuleRepository,
             ServiceLocator.settingsStore,
             ServiceLocator.pairingStore,
-            lifecycleScope
+            lifecycleScope,
+            ServiceLocator.reminderStore
         )
 
         Notifications.ensureChannels(this)
@@ -153,6 +156,21 @@ class ProximityForegroundService : LifecycleService() {
                 Log.e(TAG, "restoreState() failed on startup - continuing with default in-memory state instead of crashing", e)
             }
             startTicker()
+        }
+
+        // Optional internet route for reminders (off unless the user turned it on). Restarted on an
+        // unexpected failure: this must never take the proximity service down with it.
+        lifecycleScope.launch {
+            while (isActive) {
+                try {
+                    ReminderLink(this@ProximityForegroundService).run()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Reminder link failed - restarting it in a minute", e)
+                }
+                delay(60_000)
+            }
         }
 
         lifecycleScope.launch {

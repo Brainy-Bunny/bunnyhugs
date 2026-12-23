@@ -34,6 +34,9 @@ import com.ssbmedia.twogether.data.repo.SessionRepository
 import com.ssbmedia.twogether.events.AppEvents
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import com.ssbmedia.twogether.reminders.ReminderInbox
+import com.ssbmedia.twogether.reminders.ReminderStore
+import com.ssbmedia.twogether.reminders.ReminderSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -114,7 +117,9 @@ class GattSyncManager(
     private val timeCapsuleRepository: com.ssbmedia.twogether.data.repo.TimeCapsuleRepository,
     private val settingsStore: SettingsStore,
     private val pairingStore: PairingStore,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    /** Null only in unit tests that don't exercise reminders. */
+    private val reminderStore: ReminderStore? = null
 ) {
     private val bluetoothManager get() = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
 
@@ -193,6 +198,11 @@ class GattSyncManager(
         obj.put("sessionGraceMinutesUpdatedAt", localSettings.sessionGraceMinutesUpdatedAt)
         obj.put("reunionThresholdMinutes", localSettings.reunionThresholdMinutes)
         obj.put("reunionThresholdMinutesUpdatedAt", localSettings.reunionThresholdMinutesUpdatedAt)
+        // Shared reminders: the full list, plus this phone's half of the key for the optional internet
+        // route (see ReminderCrypto). Bluetooth is the only route that key is ever sent over.
+        reminderStore?.let {
+            obj.put("reminders", ReminderSync.toWire(it.ensurePairing(pairingStore.current().pairSecretHash), includeLinkKey = true))
+        }
         return obj.toString().toByteArray(Charsets.UTF_8)
     }
 
@@ -465,6 +475,15 @@ class GattSyncManager(
             }
         } catch (e: Exception) {
             Log.w(TAG, "Sync: settings block failed, skipping just this entity type", e)
+        }
+        try {
+            val reminders = root.optJSONObject("reminders") // Absent from a partner on an older version.
+            if (reminders != null && reminderStore != null) {
+                reminderStore.ensurePairing(currentPairing.pairSecretHash)
+                ReminderInbox.apply(context, reminders, peerClockOffsetMillis)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Sync: reminders block failed, skipping just this entity type", e)
         }
         // MAJOR fix (ultimate-app-review, Fable F-4, assertion 6): even with the correction above, a
         // row can still be legitimately rejected (e.g. genuinely implausible even once corrected) - the

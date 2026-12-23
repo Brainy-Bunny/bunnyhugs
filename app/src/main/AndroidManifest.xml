@@ -15,6 +15,10 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Shared reminders ring at user-set times, so they need exact alarms (see ReminderAlarms). Both are
+         granted automatically: the first on Android 12, the second on 13 and up. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <!-- Feature 4 (backup/restore) writing to the public Downloads folder on pre-scoped-storage API
          levels only (26-28); inert/unused on API 29+, where MediaStore.Downloads needs no permission. -->
@@ -36,10 +40,11 @@
          user-facing system settings toggle, not silently granted by this manifest declaration. -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
-    <!-- Auto-update feature ONLY: this app is otherwise fully offline by design (no accounts, no
-         servers - see the "About" text in Settings). This single deliberate exception lets
-         UpdateChecker do one read-only GET against the public GitHub Releases API and, if a newer
-         release exists, download its signed APK asset - never used for anything else. -->
+    <!-- This app works offline by design (no accounts). There are exactly two deliberate exceptions:
+         1. Auto-update: UpdateChecker does one read-only GET against the public GitHub Releases API and,
+            if a newer release exists, downloads its signed APK asset.
+         2. Shared reminders, ONLY if the user turns on "Send over the internet": ReminderLink exchanges
+            end-to-end encrypted messages with the partner's phone through the ntfy.sh relay. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Auto-update: needed both to query packageManager.canRequestPackageInstalls() and to actually
@@ -96,6 +101,16 @@
         <receiver
             android:name=".notif.MilestoneAlarmReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".reminders.ReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Auto-update: tapping the "Update available" notification lands here first (rather than
              going straight to a raw ACTION_VIEW install intent) so a device that hasn't yet granted

@@ -37,6 +37,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import com.ssbmedia.twogether.reminders.ReminderStore
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -201,7 +202,8 @@ object BackupManager {
 
             val manifest = buildManifest(
                 sessions, dateIdeas, timeCapsules, moments, momentNotes, milestones, listCategories,
-                dayNotes, pairing, lastConnection, settings, badgeUnlocks, lastSeenAtMillis
+                dayNotes, pairing, lastConnection, settings, badgeUnlocks, lastSeenAtMillis,
+                ReminderStore.toBackup(ServiceLocator.reminderStore.current())
             )
 
             // Write to a cache-dir temp file first and only move it into the real backups folder once
@@ -287,7 +289,8 @@ object BackupManager {
         lastConnection: LastConnectionInfo,
         settings: AppSettings,
         badgeUnlocks: Map<String, Long>,
-        lastSeenAtMillis: Long
+        lastSeenAtMillis: Long,
+        reminders: JSONArray
     ): JSONObject = JSONObject().apply {
         put("backupFormatVersion", BACKUP_FORMAT_VERSION)
         val backupCreatedAt = System.currentTimeMillis()
@@ -342,6 +345,8 @@ object BackupManager {
             put("themeMode", settings.themeMode.name)
             put("quickLinksOrder", settings.quickLinksOrder ?: JSONObject.NULL)
             put("autoUpdateCheckEnabled", settings.autoUpdateCheckEnabled)
+            // Never the internet route's keys (same rule as the pairing secret above) - see toBackup.
+            put("reminders", reminders)
         })
 
         put("badgeUnlocks", JSONObject().apply {
@@ -934,6 +939,9 @@ object BackupManager {
                 quickLinksOrder = s.optStringOrNull("quickLinksOrder"),
                 autoUpdateCheckEnabled = s.optBoolean("autoUpdateCheckEnabled", true)
             )
+
+            // Absent from older backups: leave whatever this phone has.
+            s.optJSONArray("reminders")?.let { ServiceLocator.reminderStore.restore(it) }
 
             ServiceLocator.badgeUnlocksStore.restoreRaw(parsed.badgeUnlocks)
 

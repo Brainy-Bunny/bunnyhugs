@@ -470,7 +470,7 @@ private fun PermissionsContent(onAllow: () -> Unit, onSkip: () -> Unit) {
             " Android also requires the location permission for Bluetooth scanning on your phone's version — Twogether never actually looks at your location, it's only used to detect your partner's phone nearby."
         } else ""
         Text(
-            text = "Twogether uses Bluetooth to gently notice when you two are nearby each other — completely offline, nothing ever leaves your phones. We'll also ask for notification permission so we can tell you sweet little updates.$locationNote",
+            text = "Twogether uses Bluetooth to gently notice when you two are nearby each other — no internet needed. We'll also ask for notification permission so we can tell you sweet little updates.$locationNote",
             style = MaterialTheme.typography.bodyMedium,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.padding(vertical = 16.dp)

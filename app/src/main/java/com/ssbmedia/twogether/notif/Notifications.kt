@@ -8,11 +8,15 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.ssbmedia.twogether.MainActivity
 import com.ssbmedia.twogether.R
 import com.ssbmedia.twogether.ble.BlePermissions
+import com.ssbmedia.twogether.reminders.Reminder
+import com.ssbmedia.twogether.reminders.ReminderReceiver
+import com.ssbmedia.twogether.reminders.ReminderText
 import com.ssbmedia.twogether.ui.snooze.SnoozeActivity
 import com.ssbmedia.twogether.ui.update.UpdateInstallActivity
 import com.ssbmedia.twogether.util.BatteryOptimization
@@ -76,6 +80,7 @@ object Notifications {
      * device-ID pinning feature was already trying to close - a rejection nobody notices is no better
      * than not rejecting at all. */
     const val CHANNEL_PAIRING = "pairing"
+    const val CHANNEL_SHARED_REMINDERS = "shared_reminders_v1"
 
     const val STATUS_NOTIFICATION_ID = 1001
     const val REMINDER_NOTIFICATION_ID = 1002
@@ -90,6 +95,9 @@ object Notifications {
     const val BATTERY_WARNING_NOTIFICATION_ID = 1004
     const val RESTORE_GAVE_UP_NOTIFICATION_ID = 1005
     const val RESYNC_REQUEST_NOTIFICATION_ID = 1006
+    /** Posted with the reminder's id as its tag, so each reminder has its own notification. */
+    const val SHARED_REMINDER_NOTIFICATION_ID = 1007
+    const val REMINDERS_CHANGED_NOTIFICATION_ID = 1008
     /** Base id for a milestone's yearly notification - offset by a stable per-milestone hash so
      * different milestones never clobber each other's notification (see MilestoneAlarmScheduler). Always
      * >= 2000 and (per the hash mask) always < 2000 + 0x0FFFFFFF - see the fixed IDs above for why nothing
@@ -127,6 +135,8 @@ object Notifications {
      * plain boolean-style "open this screen" extra (mirroring EXTRA_OPEN_CAMERA's own shape, not the
      * string-id shape) is all that's needed. */
     const val EXTRA_OPEN_CAPSULES = "open_capsules"
+    /** Same boolean shape as EXTRA_OPEN_CAPSULES: opens the Reminders screen. */
+    const val EXTRA_OPEN_REMINDERS = "open_reminders"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -202,6 +212,14 @@ object Notifications {
         manager.createNotificationChannel(batteryChannel)
         manager.createNotificationChannel(backupChannel)
         manager.createNotificationChannel(pairingChannel)
+        manager.createNotificationChannel(
+            // HIGH so it pops up, but unlike the photo alarm it never breaks through Do Not Disturb: it can
+            // repeat all day, and the partner can trigger it.
+            NotificationChannel(CHANNEL_SHARED_REMINDERS, "Shared reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Reminders you or your partner set, like drinking water or sending a pic"
+                enableVibration(true)
+            }
+        )
         // See CHANNEL_UPDATES_LEGACY's doc - removes the old lower-importance "updates" channel so
         // upgrading users don't end up with a dead duplicate sitting in system notification settings
         // alongside the new CHANNEL_UPDATES one. No-op if it was never created (fresh install) or was
@@ -304,6 +322,55 @@ object Notifications {
             context, requestCode, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    /** A shared reminder is due, or ([fromPartner] set) the partner tapped "Remind now". */
+    fun showReminder(context: Context, r: Reminder, fromPartner: String?): Boolean {
+        val uri = Uri.parse("twogether://reminder/${r.id}")
+        // The data uri is what keeps one reminder's buttons from acting on another: PendingIntents that
+        // differ only in extras are treated as the same one.
+        fun button(action: String) = PendingIntent.getBroadcast(
+            context, 0, Intent(context, ReminderReceiver::class.java).setAction(action).setData(uri),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val text = if (fromPartner != null) "$fromPartner is reminding you." else "Tap Done when you've done it."
+        return postReminders(context, r.id, SHARED_REMINDER_NOTIFICATION_ID, ReminderText.label(r), text) {
+            addAction(0, "Done", button(ReminderReceiver.ACTION_DONE))
+            addAction(0, "In ${Reminder.SNOOZE_MINUTES} min", button(ReminderReceiver.ACTION_SNOOZE))
+        }
+    }
+
+    /** Someone else changing your reminders should never be a surprise. One line per change. */
+    fun showRemindersChanged(context: Context, lines: List<String>): Boolean {
+        val title = if (lines.size == 1) "Reminder updated" else "${lines.size} reminders updated"
+        return postReminders(context, null, REMINDERS_CHANGED_NOTIFICATION_ID, title, lines.joinToString("\n")) { setSilent(true) }
+    }
+
+    fun cancelReminder(context: Context, id: String) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(id, SHARED_REMINDER_NOTIFICATION_ID)
+    }
+
+    private fun postReminders(
+        context: Context, tag: String?, id: Int, title: String, text: String, extra: NotificationCompat.Builder.() -> Unit
+    ): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        if (!BlePermissions.hasNotificationPermission(context)) return false
+        val open = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_REMINDERS, true)
+        }
+        val builder = NotificationCompat.Builder(context, CHANNEL_SHARED_REMINDERS)
+            .setSmallIcon(R.drawable.ic_notification_heart)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        builder.extra()
+        manager.notify(tag, id, builder.build())
+        return true
     }
 
     fun cancelPhotoReminder(context: Context) {

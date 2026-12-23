@@ -59,6 +59,7 @@ class MainActivity : FragmentActivity() {
     // milestoneTrigger/listIdTrigger's string-id shape - Time Capsules has no per-item destination to
     // deep-link to, just the one flat Capsules screen, so there's no id payload to carry.
     private val capsulesTrigger = mutableIntStateOf(0)
+    private val remindersTrigger = mutableIntStateOf(0)
 
     // Item 16 (camera overhaul), point 5: kept as a plain (non-Compose-state) field, not a State<Boolean>
     // - it's only ever read from dispatchKeyEvent below, a regular Activity method that runs completely
@@ -90,6 +91,7 @@ class MainActivity : FragmentActivity() {
         if (intent?.getBooleanExtra(Notifications.EXTRA_OPEN_CAPSULES, false) == true) {
             capsulesTrigger.intValue++
         }
+        if (intent?.getBooleanExtra(Notifications.EXTRA_OPEN_REMINDERS, false) == true) remindersTrigger.intValue++
 
         setContent {
             // Hoisted ABOVE TwogetherTheme (rather than loaded inside its content, like pairingInfo
@@ -141,6 +143,7 @@ class MainActivity : FragmentActivity() {
                     val milestoneId by milestoneTrigger
                     val listId by listIdTrigger
                     val capsulesTriggerValue by capsulesTrigger
+                    val remindersTriggerValue by remindersTrigger
 
                     LaunchedEffect(Unit) {
                         ServiceLocator.pairingStore.info.collect { pairingInfo = it }
@@ -195,6 +198,7 @@ class MainActivity : FragmentActivity() {
                             openMilestoneId = milestoneId,
                             openListId = listId,
                             capsulesTrigger = capsulesTriggerValue,
+                            remindersTrigger = remindersTriggerValue,
                             // BUG fix: an independent review round found this fix (clearing the
                             // in-memory trigger state) was incomplete - onCreate re-reads these same
                             // extras from `intent` on EVERY Activity recreation, including a plain
@@ -223,6 +227,10 @@ class MainActivity : FragmentActivity() {
                             onCapsulesTriggerConsumed = {
                                 capsulesTrigger.intValue = 0
                                 intent?.removeExtra(Notifications.EXTRA_OPEN_CAPSULES)
+                            },
+                            onRemindersTriggerConsumed = {
+                                remindersTrigger.intValue = 0
+                                intent?.removeExtra(Notifications.EXTRA_OPEN_REMINDERS)
                             }
                         )
                     }
@@ -265,6 +273,7 @@ class MainActivity : FragmentActivity() {
         if (intent.getBooleanExtra(Notifications.EXTRA_OPEN_CAPSULES, false)) {
             capsulesTrigger.intValue += 1
         }
+        if (intent.getBooleanExtra(Notifications.EXTRA_OPEN_REMINDERS, false)) remindersTrigger.intValue += 1
     }
 
     private fun startProximityService() {

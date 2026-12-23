@@ -41,6 +41,7 @@ import com.ssbmedia.twogether.ui.stats.GapsDetailScreen
 import com.ssbmedia.twogether.ui.stats.HoursDetailScreen
 import com.ssbmedia.twogether.ui.stats.MonthlyDetailScreen
 import com.ssbmedia.twogether.ui.stats.StatsScreen
+import com.ssbmedia.twogether.ui.reminders.RemindersScreen
 
 private data class BottomItem(val screen: Screen, val emoji: String, val label: String)
 
@@ -64,9 +65,11 @@ fun TwogetherNavHost(
     // User-requested (capsule-unlock notification): mirrors cameraTrigger's own Int-counter shape - see
     // MainActivity's capsulesTrigger doc for why this is a counter, not a string-id, param.
     capsulesTrigger: Int = 0,
+    remindersTrigger: Int = 0,
     onCameraTriggerConsumed: () -> Unit = {},
     onMilestoneIdConsumed: () -> Unit = {},
     onCapsulesTriggerConsumed: () -> Unit = {},
+    onRemindersTriggerConsumed: () -> Unit = {},
     // Item 16 (camera overhaul), point 5: MainActivity's dispatchKeyEvent is a plain Activity method, not
     // a composable, so it can't read NavController state directly - it needs a plain boolean flag telling
     // it whether volume-key presses should be routed to the camera shutter (see AppEvents.
@@ -124,6 +127,13 @@ fun TwogetherNavHost(
         if (capsulesTrigger > 0) {
             navController.navigate(Screen.Capsules.route) { launchSingleTop = true }
             onCapsulesTriggerConsumed()
+        }
+    }
+
+    LaunchedEffect(remindersTrigger) {
+        if (remindersTrigger > 0) {
+            navController.navigate(Screen.Reminders.route) { launchSingleTop = true }
+            onRemindersTriggerConsumed()
         }
     }
 
@@ -237,6 +247,7 @@ fun TwogetherNavHost(
                     onNavigateBadges = { navController.navigate(Screen.Badges.route) },
                     onNavigateCamera = { navController.navigate(Screen.Camera.route) },
                     onNavigateMilestones = { navController.navigate(Screen.Milestones.route) },
+                    onNavigateReminders = { navController.navigate(Screen.Reminders.route) },
                     // UX-FIX-PLAN.md Phase 3 item 20: Home's throwback/on-this-day cards -> the actual
                     // Moment/date, same Calendar.withArgs/Moments.withArgs deep-link pattern Stats already
                     // uses for its own drill-down cards.
@@ -331,6 +342,7 @@ fun TwogetherNavHost(
                     onOpenCalendar = { day -> navController.navigate(Screen.Calendar.withArgs(jumpToEpochDay = day)) }
                 )
             }
+            composable(Screen.Reminders.route) { RemindersScreen(onBack = { navController.popBackStack() }) }
             composable(Screen.Settings.route) {
                 SettingsScreen(
                     onBack = { navController.popBackStack() },

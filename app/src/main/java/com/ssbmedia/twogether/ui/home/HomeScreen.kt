@@ -147,6 +147,7 @@ private object QuickLinkIds {
     const val BADGES = "badges"
     const val MILESTONES = "milestones"
     const val CAMERA = "camera"
+    const val REMINDERS = "reminders"
 }
 
 /** The original hardcoded order, also used as the fallback when no reorder preference is stored yet
@@ -154,7 +155,8 @@ private object QuickLinkIds {
  * doesn't mention (e.g. a future quick link added after someone already customized their layout). */
 private val DEFAULT_QUICK_LINK_ORDER = listOf(
     QuickLinkIds.CALENDAR, QuickLinkIds.DATE_IDEAS, QuickLinkIds.MOMENTS, QuickLinkIds.STATS,
-    QuickLinkIds.TIME_CAPSULES, QuickLinkIds.BADGES, QuickLinkIds.MILESTONES, QuickLinkIds.CAMERA
+    QuickLinkIds.TIME_CAPSULES, QuickLinkIds.BADGES, QuickLinkIds.MILESTONES, QuickLinkIds.CAMERA,
+    QuickLinkIds.REMINDERS
 )
 
 private data class QuickLinkDef(val id: String, val emoji: String, val label: String, val onClick: () -> Unit)
@@ -162,7 +164,7 @@ private data class QuickLinkDef(val id: String, val emoji: String, val label: St
 /** Reconciles a raw stored comma-joined id list against [DEFAULT_QUICK_LINK_ORDER]: drops any unknown/
  * stale id (e.g. a quick link that got removed) and appends any known id missing from the stored value
  * (e.g. a quick link added after this person already customized their order) at the end, in its default
- * relative position - so this always returns exactly the current 8 ids, exactly once each, regardless
+ * relative position - so this always returns exactly the current ids, exactly once each, regardless
  * of what's actually in DataStore. */
 private fun reconcileQuickLinkOrder(stored: String?): List<String> {
     val known = DEFAULT_QUICK_LINK_ORDER.toSet()
@@ -325,6 +327,7 @@ fun HomeScreen(
     onNavigateBadges: () -> Unit,
     onNavigateCamera: () -> Unit,
     onNavigateMilestones: () -> Unit = {},
+    onNavigateReminders: () -> Unit = {},
     // UX-FIX-PLAN.md Phase 3 item 20: MemoryThrowbackCard -> the Moment's own day on Moments (via
     // Screen.Moments' new jumpToEpochDay arg), OnThisDayCard -> that same calendar date on Calendar.
     onOpenCalendar: (jumpToEpochDay: Long) -> Unit = {},
@@ -924,7 +927,8 @@ fun HomeScreen(
                 // wherever its own label/icon says it goes, never a stale position-based destination.
                 val quickLinkDefs = remember(
                     onNavigateCalendar, onNavigateDateIdeas, onNavigateMoments, onNavigateStats,
-                    onNavigateCapsules, onNavigateBadges, onNavigateMilestones, onNavigateCamera
+                    onNavigateCapsules, onNavigateBadges, onNavigateMilestones, onNavigateCamera,
+                    onNavigateReminders
                 ) {
                     listOf(
                         QuickLinkDef(QuickLinkIds.CALENDAR, "📅", "Calendar", onNavigateCalendar),
@@ -934,7 +938,8 @@ fun HomeScreen(
                         QuickLinkDef(QuickLinkIds.TIME_CAPSULES, "⏳", "Time Capsules", onNavigateCapsules),
                         QuickLinkDef(QuickLinkIds.BADGES, "🏅", "Badges", onNavigateBadges),
                         QuickLinkDef(QuickLinkIds.MILESTONES, "🎉", "Milestones", onNavigateMilestones),
-                        QuickLinkDef(QuickLinkIds.CAMERA, "📷", "Take a photo", onNavigateCamera)
+                        QuickLinkDef(QuickLinkIds.CAMERA, "📷", "Take a photo", onNavigateCamera),
+                        QuickLinkDef(QuickLinkIds.REMINDERS, "⏰", "Reminders", onNavigateReminders)
                     ).associateBy { it.id }
                 }
                 ReorderableQuickLinksGrid(

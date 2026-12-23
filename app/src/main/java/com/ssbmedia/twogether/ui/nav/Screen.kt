@@ -56,6 +56,7 @@ sealed class Screen(val route: String) {
     data object Badges : Screen("badges")
     data object Milestones : Screen("milestones")
     data object Settings : Screen("settings")
+    data object Reminders : Screen("reminders")
 
     /** Persistent, synced manager for all manually-backfilled sessions: add (single or several in a row),
      * review every manual entry in one place, edit or delete a wrong one. Reached from Settings. */

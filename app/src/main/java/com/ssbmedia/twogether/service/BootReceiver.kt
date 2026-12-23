@@ -32,6 +32,7 @@ class BootReceiver : BroadcastReceiver() {
                 }
                 val milestones = ServiceLocator.milestoneRepository.getAll().filter { !it.deleted }
                 MilestoneAlarmScheduler.scheduleAll(appContext, milestones)
+                com.ssbmedia.twogether.reminders.ReminderAlarms.schedule(appContext, ServiceLocator.reminderStore.current())
             } finally {
                 pendingResult.finish()
             }
