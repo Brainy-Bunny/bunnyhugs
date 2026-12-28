@@ -64,7 +64,10 @@ data class Reminder(
     val inNudgeAt: Long = 0L,
     /** This phone only, never sent. */
     val lastRemindedAt: Long = 0L,
-    val snoozeUntil: Long = 0L
+    val snoozeUntil: Long = 0L,
+    /** This phone only, never sent: a sound uri means nothing on another phone, so each partner picks their
+     * own. "" is the phone's default notification sound, [SOUND_SILENT] is none. See ReminderSounds. */
+    val sound: String = ""
 ) {
     val ringsHere get() = !deleted && who.includesMe
 
@@ -83,6 +86,12 @@ data class Reminder(
         /** How many live reminders the app lets a couple create. */
         const val MAX_LIVE = 40
         const val SNOOZE_MINUTES = 10
+        const val SOUND_SILENT = "silent"
+
+        /** Anything that isn't a usable sound becomes the default one. */
+        fun cleanSound(raw: String): String =
+            raw.takeIf { it == SOUND_SILENT || (it.startsWith("content://") && it.length <= 1_000) } ?: ""
+
         val INTERVAL_CHOICES = listOf(30, 45, 60, 90, 120, 180, 240)
     }
 }
@@ -240,7 +249,7 @@ object ReminderSync {
                     doneAt = local.doneAt, partnerDoneAt = local.partnerDoneAt,
                     outNudgeId = local.outNudgeId, outNudgeAt = local.outNudgeAt,
                     inNudgeId = local.inNudgeId, inNudgeAt = local.inNudgeAt,
-                    lastRemindedAt = local.lastRemindedAt
+                    lastRemindedAt = local.lastRemindedAt, sound = local.sound
                     // A changed reminder starts over, so an old snooze no longer applies.
                 )
             }

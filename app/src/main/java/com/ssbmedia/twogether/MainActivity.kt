@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -153,6 +154,10 @@ class MainActivity : FragmentActivity() {
                         if (pairingInfo?.isPaired == true) startProximityService()
                     }
 
+                    // The PIN screen REPLACES the app's screens, which used to throw away anything half-written
+                    // (e.g. a reminder being edited while Android's sound list was open for over a minute). This
+                    // keeps their saved state, so unlocking returns to the same screen with the same input.
+                    val screens = rememberSaveableStateHolder()
                     val loadedPairing = pairingInfo
                     val loadedSettings = settings
                     when {
@@ -191,48 +196,54 @@ class MainActivity : FragmentActivity() {
                         // regardless of pairing state - exactly matching what Settings' own "App lock
                         // (PIN) - required to open the app" copy already promises.
                         loadedSettings.pinEnabled && AppLockManager.isLocked -> PinLockScreen()
-                        !loadedPairing.isPaired -> PairingScreen(onPaired = { startProximityService() })
-                        else -> TwogetherNavHost(
-                            cameraTrigger = trigger,
-                            onUnpaired = { stopProximityService() },
-                            openMilestoneId = milestoneId,
-                            openListId = listId,
-                            capsulesTrigger = capsulesTriggerValue,
-                            remindersTrigger = remindersTriggerValue,
-                            // BUG fix: an independent review round found this fix (clearing the
-                            // in-memory trigger state) was incomplete - onCreate re-reads these same
-                            // extras from `intent` on EVERY Activity recreation, including a plain
-                            // rotation, which doesn't go through onNewIntent at all and so never gets a
-                            // chance to re-derive a null. Without also removing the extra from the
-                            // Intent itself, rotating right after consuming a notification tap silently
-                            // re-triggered the exact same navigation all over again. removeExtra() means
-                            // a later onCreate (from rotation, or process death + restore) sees nothing
-                            // to re-read.
-                            onCameraTriggerConsumed = {
-                                cameraTrigger.intValue = 0
-                                intent?.removeExtra(Notifications.EXTRA_OPEN_CAMERA)
-                            },
-                            onMilestoneIdConsumed = {
-                                milestoneTrigger.value = null
-                                intent?.removeExtra(Notifications.EXTRA_OPEN_MILESTONE_ID)
-                            },
-                            onCameraScreenActiveChanged = { isCameraScreenActive = it },
-                            // Item 24 (UX-FIX-PLAN.md): same removeExtra()-on-consume reasoning as
-                            // onMilestoneIdConsumed above.
-                            onListIdConsumed = {
-                                listIdTrigger.value = null
-                                intent?.removeExtra(Notifications.EXTRA_OPEN_LIST_ID)
-                            },
-                            // Same removeExtra()-on-consume reasoning as onCameraTriggerConsumed above.
-                            onCapsulesTriggerConsumed = {
-                                capsulesTrigger.intValue = 0
-                                intent?.removeExtra(Notifications.EXTRA_OPEN_CAPSULES)
-                            },
-                            onRemindersTriggerConsumed = {
-                                remindersTrigger.intValue = 0
-                                intent?.removeExtra(Notifications.EXTRA_OPEN_REMINDERS)
-                            }
-                        )
+                        !loadedPairing.isPaired -> {
+                            // A new pairing starts on Home, not on the screen the last one was left on.
+                            LaunchedEffect(Unit) { screens.removeState(SCREENS_KEY) }
+                            PairingScreen(onPaired = { startProximityService() })
+                        }
+                        else -> screens.SaveableStateProvider(SCREENS_KEY) {
+                            TwogetherNavHost(
+                                cameraTrigger = trigger,
+                                onUnpaired = { stopProximityService() },
+                                openMilestoneId = milestoneId,
+                                openListId = listId,
+                                capsulesTrigger = capsulesTriggerValue,
+                                remindersTrigger = remindersTriggerValue,
+                                // BUG fix: an independent review round found this fix (clearing the
+                                // in-memory trigger state) was incomplete - onCreate re-reads these same
+                                // extras from `intent` on EVERY Activity recreation, including a plain
+                                // rotation, which doesn't go through onNewIntent at all and so never gets a
+                                // chance to re-derive a null. Without also removing the extra from the
+                                // Intent itself, rotating right after consuming a notification tap silently
+                                // re-triggered the exact same navigation all over again. removeExtra() means
+                                // a later onCreate (from rotation, or process death + restore) sees nothing
+                                // to re-read.
+                                onCameraTriggerConsumed = {
+                                    cameraTrigger.intValue = 0
+                                    intent?.removeExtra(Notifications.EXTRA_OPEN_CAMERA)
+                                },
+                                onMilestoneIdConsumed = {
+                                    milestoneTrigger.value = null
+                                    intent?.removeExtra(Notifications.EXTRA_OPEN_MILESTONE_ID)
+                                },
+                                onCameraScreenActiveChanged = { isCameraScreenActive = it },
+                                // Item 24 (UX-FIX-PLAN.md): same removeExtra()-on-consume reasoning as
+                                // onMilestoneIdConsumed above.
+                                onListIdConsumed = {
+                                    listIdTrigger.value = null
+                                    intent?.removeExtra(Notifications.EXTRA_OPEN_LIST_ID)
+                                },
+                                // Same removeExtra()-on-consume reasoning as onCameraTriggerConsumed above.
+                                onCapsulesTriggerConsumed = {
+                                    capsulesTrigger.intValue = 0
+                                    intent?.removeExtra(Notifications.EXTRA_OPEN_CAPSULES)
+                                },
+                                onRemindersTriggerConsumed = {
+                                    remindersTrigger.intValue = 0
+                                    intent?.removeExtra(Notifications.EXTRA_OPEN_REMINDERS)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -294,3 +305,5 @@ class MainActivity : FragmentActivity() {
         stopService(Intent(this, ProximityForegroundService::class.java))
     }
 }
+
+private const val SCREENS_KEY = "screens"

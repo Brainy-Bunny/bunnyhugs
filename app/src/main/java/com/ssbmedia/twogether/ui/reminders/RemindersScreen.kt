@@ -1,6 +1,11 @@
 package com.ssbmedia.twogether.ui.reminders
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -38,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -57,21 +63,25 @@ import com.ssbmedia.twogether.data.datastore.PairingInfo
 import com.ssbmedia.twogether.data.datastore.ProximityPersistedState
 import com.ssbmedia.twogether.events.AppEvents
 import com.ssbmedia.twogether.notif.Notifications
+import com.ssbmedia.twogether.notif.ReminderSounds
 import com.ssbmedia.twogether.reminders.RemindWhen
 import com.ssbmedia.twogether.reminders.RemindWho
 import com.ssbmedia.twogether.reminders.Reminder
 import com.ssbmedia.twogether.reminders.ReminderSchedule
 import com.ssbmedia.twogether.reminders.ReminderState
+import com.ssbmedia.twogether.reminders.ReminderStore
 import com.ssbmedia.twogether.reminders.ReminderSync
 import com.ssbmedia.twogether.reminders.ReminderText
 import com.ssbmedia.twogether.ui.components.DatePickerField
 import com.ssbmedia.twogether.ui.components.SimpleViewModelFactory
 import com.ssbmedia.twogether.ui.components.TimePickerField
 import com.ssbmedia.twogether.util.RelativeTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -139,8 +149,8 @@ private val EMOJI_CHOICES = listOf("⏰", "💧", "📸", "💊", "📞", "🍽�
 /** Keeps a half-written reminder through rotation. The title may still be empty, which contentFromJson
  * rejects, so it travels separately. */
 private val DraftSaver = Saver<Reminder?, List<String>>(
-    save = { r -> r?.let { listOf(it.title, ReminderSync.contentToJson(it.copy(title = "x")).toString()) } ?: emptyList() },
-    restore = { l -> l.getOrNull(1)?.let { ReminderSync.contentFromJson(JSONObject(it))?.copy(title = l[0]) } }
+    save = { r -> r?.let { listOf(it.title, ReminderStore.toLocalJson(it.copy(title = "x")).toString()) } ?: emptyList() },
+    restore = { l -> l.getOrNull(1)?.let { ReminderStore.fromLocalJson(JSONObject(it))?.copy(title = l[0]) } }
 )
 
 @Composable
@@ -252,6 +262,7 @@ private fun ReminderCard(
             next != null -> if (r.kind != RemindWhen.ONCE || r.snoozeUntil > 0L) Hint("Next: ${ReminderText.moment(next, now, zone)}")
             finished -> Hint("This time has passed. Tap to pick a new one.")
         }
+        if (r.ringsHere && r.sound.isNotEmpty()) Hint("Sound: ${soundName(r.sound)}")
         if (r.ringsHere && r.doneAt > 0L) Hint("You did this ${RelativeTime.relativeAgo(now - r.doneAt)}.")
         if (r.who.includesPartner && r.partnerDoneAt > 0L) Hint("$name did this ${RelativeTime.relativeAgo(now - r.partnerDoneAt)}.")
         if (!r.editedByMe) Hint("Last changed by $name.")
@@ -344,6 +355,8 @@ private fun ReminderEditor(
                 }
             }
         }
+        if (r.who.includesMe) SoundPicker(r, name, onChange)
+        else Hint("$name can pick the sound for this one on their own phone.")
         if (r.who.includesPartner) Hint("Times follow the clock on $name's phone.")
         val past = r.kind == RemindWhen.ONCE && ReminderSchedule.onceAt(r, ZoneId.systemDefault()) <= now
         if (past) Hint("That time has already passed. Pick a later one.")
@@ -365,6 +378,35 @@ private fun ReminderEditor(
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
     }
+}
+
+@Composable
+private fun SoundPicker(r: Reminder, name: String, onChange: (Reminder) -> Unit) {
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) onChange(r.copy(sound = ReminderSounds.fromPicker(data)))
+    }
+    Label("Sound")
+    OutlinedButton(
+        onClick = {
+            try {
+                picker.launch(ReminderSounds.pickerIntent(r.sound))
+            } catch (e: ActivityNotFoundException) {
+                Toast.makeText(context, "This phone has no sound picker", Toast.LENGTH_LONG).show()
+            }
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) { Text(soundName(r.sound)) }
+    if (r.who == RemindWho.BOTH) Hint("This is the sound on your phone. $name picks their own.")
+}
+
+/** Looked up off the main thread, since it reads storage. */
+@Composable
+private fun soundName(sound: String): String {
+    val context = LocalContext.current
+    val label by produceState("", sound) { value = withContext(Dispatchers.IO) { ReminderSounds.name(context, sound) } }
+    return label
 }
 
 @Composable

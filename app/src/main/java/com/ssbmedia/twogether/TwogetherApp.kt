@@ -9,6 +9,7 @@ import com.ssbmedia.twogether.data.update.UpdateWorker
 import com.ssbmedia.twogether.lock.AppLockManager
 import com.ssbmedia.twogether.notif.MilestoneAlarmScheduler
 import com.ssbmedia.twogether.notif.Notifications
+import com.ssbmedia.twogether.notif.ReminderSounds
 import com.ssbmedia.twogether.reminders.ReminderAlarms
 import kotlinx.coroutines.launch
 
@@ -58,7 +59,10 @@ class TwogetherApp : Application() {
         // Reminders: keeps their one alarm matching the stored list, whatever changed it (this phone, the
         // partner over Bluetooth or the internet, or a restored backup), and re-arms it on every app start.
         ServiceLocator.applicationScope.launch {
-            ServiceLocator.reminderStore.state.collect { ReminderAlarms.schedule(this@TwogetherApp, it) }
+            ServiceLocator.reminderStore.state.collect {
+                ReminderAlarms.schedule(this@TwogetherApp, it)
+                ReminderSounds.prune(this@TwogetherApp, it)
+            }
         }
         // Resumes a backup restore that got interrupted before completing (process death mid-restore) -
         // see BackupManager.restoreBackupDurable/resumePendingRestoreIfAny's docs. A no-op on every

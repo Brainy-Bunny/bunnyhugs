@@ -297,6 +297,32 @@ class ReminderTest {
         assertEquals(listOf(water), ReminderStore.resetForPairing(st(water), "new", "k").items) // First pairing keeps all.
     }
 
+    // ---- sound ----
+
+    private val chime = "content://media/internal/audio/media/12?title=Chime&canonical=1"
+
+    @Test fun `the sound is saved and backed up here but never sent`() {
+        val s = ReminderState(listOf(water.copy(sound = chime), pic.copy(sound = Reminder.SOUND_SILENT)))
+        assertEquals(s, ReminderStore.decode(ReminderStore.encode(s)))
+        assertEquals(chime, ReminderStore.fromLocalJson(ReminderStore.toBackup(s).getJSONObject(0))!!.sound)
+        assertFalse(ReminderSync.toWire(s, includeLinkKey = true).toString().contains("sound"))
+    }
+
+    @Test fun `the partner's edit keeps my sound and can't set one`() {
+        val mine = ReminderState(listOf(water.copy(sound = chime)))
+        val edit = ReminderState(listOf(water.copy(title = "Tea", who = RemindWho.PARTNER, updatedAt = at(23, 9))))
+        val wire = ReminderSync.toWire(edit, includeLinkKey = false)
+        wire.getJSONArray("items").getJSONObject(0).put("sound", "silent")
+        assertEquals("Tea" to chime, ReminderSync.merge(mine, wire, 0L, at(23, 10)).state.items.single().let { it.title to it.sound })
+        assertEquals("", ReminderSync.merge(ReminderState(), wire, 0L, at(23, 10)).state.items.single().sound)
+    }
+
+    @Test fun `reminders saved by older versions, and junk, use the default sound`() {
+        assertEquals("", ReminderStore.fromLocalJson(ReminderSync.contentToJson(water))!!.sound)
+        assertEquals("", Reminder.cleanSound("file:///sdcard/x.mp3"))
+        assertEquals("", Reminder.cleanSound("content://" + "x".repeat(1_000)))
+    }
+
     // ---- encryption and packing ----
 
     private val k1 = "11".repeat(32)

@@ -52,7 +52,8 @@ a shared space for date ideas, memories, and streaks.
   time on chosen days, or rings once. Either of you can add, change or delete
   any of them, or tap "Remind now". Changes travel over Bluetooth when you're
   together, or within seconds from anywhere if you both turn on "Send over the
-  internet" (needs one sync together first).
+  internet" (needs one sync together first). Each reminder can have its own
+  sound; you pick it on the phone that rings, and it stays on that phone.
 - **PIN lock** — optional, in Settings, if you want to keep the app private.
 
 ## Notes

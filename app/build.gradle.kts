@@ -27,8 +27,8 @@ android {
         applicationId = "com.ssbmedia.twogether"
         minSdk = 26
         targetSdk = 34
-        versionCode = 35
-        versionName = "3.17"
+        versionCode = 36
+        versionName = "3.18"
     }
 
     signingConfigs {

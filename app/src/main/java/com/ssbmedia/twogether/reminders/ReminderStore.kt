@@ -55,7 +55,8 @@ class ReminderStore(private val context: Context) {
         val old = s.items.find { it.id == r.id }
         when {
             old == null -> if (s.live.size >= Reminder.MAX_LIVE) s else ReminderSync.purge(s, now).let { it.copy(items = it.items + ReminderSync.edited(null, r, now)) }
-            old.sameContent(r) -> s
+            // The sound is this phone's own business: changing only that is not an edit the partner should see.
+            old.sameContent(r) -> if (old.sound == r.sound) s else s.edit(r.id) { it.copy(sound = r.sound) }
             // Progress comes from the stored copy: it may have moved on while the editor was open.
             else -> s.edit(r.id) {
                 ReminderSync.edited(it, r, now).copy(
@@ -88,7 +89,7 @@ class ReminderStore(private val context: Context) {
 
     /** From a backup. A newer copy already on this phone (including a deletion) wins. */
     suspend fun restore(rows: JSONArray) {
-        val saved = (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.let(ReminderSync::contentFromJson) }
+        val saved = (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.let(::fromLocalJson) }
         update { s ->
             val restored = saved.filter { b -> s.items.none { it.id == b.id && it.updatedAt >= b.updatedAt } }
             s.copy(items = s.items.filter { i -> restored.none { it.id == i.id } } + restored)
@@ -99,10 +100,16 @@ class ReminderStore(private val context: Context) {
         private fun newLinkKey(): String =
             ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
 
+        /** Content plus the sound, for this phone's own storage. Never for the partner: see [ReminderSync.toWire]. */
+        internal fun toLocalJson(r: Reminder): JSONObject = ReminderSync.contentToJson(r).put("sound", r.sound)
+
+        internal fun fromLocalJson(o: JSONObject): Reminder? =
+            ReminderSync.contentFromJson(o)?.copy(sound = Reminder.cleanSound(o.optString("sound")))
+
         /** For backups: only reminders that ring on this phone. The partner's own come back with the next
          * sync, and the internet route's keys must never land in a public folder. */
         fun toBackup(s: ReminderState): JSONArray =
-            JSONArray().apply { s.items.filter { it.ringsHere }.forEach { put(ReminderSync.contentToJson(it)) } }
+            JSONArray().apply { s.items.filter { it.ringsHere }.forEach { put(toLocalJson(it)) } }
 
         internal fun resetForPairing(s: ReminderState, tag: String, linkKey: String) = ReminderState(
             items = if (s.pairTag.isBlank()) s.items // First pairing, or just restored from a backup.
@@ -119,7 +126,7 @@ class ReminderStore(private val context: Context) {
         internal fun encode(s: ReminderState): String = JSONObject().apply {
             put("items", JSONArray().apply {
                 s.items.forEach { r ->
-                    put(ReminderSync.contentToJson(r).apply {
+                    put(toLocalJson(r).apply {
                         put("doneAt", r.doneAt)
                         put("partnerDoneAt", r.partnerDoneAt)
                         put("outNudgeId", r.outNudgeId)
@@ -149,7 +156,7 @@ class ReminderStore(private val context: Context) {
                 ReminderState(
                     items = (0 until rows.length()).mapNotNull { i ->
                         val row = rows.optJSONObject(i) ?: return@mapNotNull null
-                        ReminderSync.contentFromJson(row)?.copy(
+                        fromLocalJson(row)?.copy(
                             doneAt = row.optLong("doneAt"),
                             partnerDoneAt = row.optLong("partnerDoneAt"),
                             outNudgeId = row.optString("outNudgeId"),

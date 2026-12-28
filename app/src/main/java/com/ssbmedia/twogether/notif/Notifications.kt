@@ -334,7 +334,7 @@ object Notifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val text = if (fromPartner != null) "$fromPartner is reminding you." else "Tap Done when you've done it."
-        return postReminders(context, r.id, SHARED_REMINDER_NOTIFICATION_ID, ReminderText.label(r), text) {
+        return postReminders(context, r.id, SHARED_REMINDER_NOTIFICATION_ID, ReminderText.label(r), text, ReminderSounds.channelFor(context, r)) {
             addAction(0, "Done", button(ReminderReceiver.ACTION_DONE))
             addAction(0, "In ${Reminder.SNOOZE_MINUTES} min", button(ReminderReceiver.ACTION_SNOOZE))
         }
@@ -351,7 +351,8 @@ object Notifications {
     }
 
     private fun postReminders(
-        context: Context, tag: String?, id: Int, title: String, text: String, extra: NotificationCompat.Builder.() -> Unit
+        context: Context, tag: String?, id: Int, title: String, text: String,
+        channel: String = CHANNEL_SHARED_REMINDERS, extra: NotificationCompat.Builder.() -> Unit
     ): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         if (!BlePermissions.hasNotificationPermission(context)) return false
@@ -359,7 +360,7 @@ object Notifications {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_OPEN_REMINDERS, true)
         }
-        val builder = NotificationCompat.Builder(context, CHANNEL_SHARED_REMINDERS)
+        val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification_heart)
             .setContentTitle(title)
             .setContentText(text)
