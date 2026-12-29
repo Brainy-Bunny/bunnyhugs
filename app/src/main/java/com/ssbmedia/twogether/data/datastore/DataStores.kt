@@ -492,6 +492,8 @@ data class AppSettings(
      * user change this; the notification's own title text is now built from this value too, rather than
      * a hardcoded "15". */
     val photoReminderMinutes: Int = 15,
+    /** What the photo alarm plays on this phone: same values as Reminder.sound, "" being the default alarm sound. */
+    val photoAlarmSound: String = "",
     /** Item 5 (deferred UX fix, 4-model advisory audit): OPTIONAL biometric (fingerprint/face) unlock as a
      * faster alternative alongside the PIN screen - see [com.ssbmedia.twogether.lock.BiometricGate]'s own
      * doc for the gating logic and [com.ssbmedia.twogether.ui.lock.PinLockScreen] for where this is
@@ -581,6 +583,7 @@ class SettingsStore(private val context: Context) {
         val PENDING_UPDATE_VERSION_NAME = stringPreferencesKey("pending_update_version_name")
         val PENDING_UPDATE_APK_PATH = stringPreferencesKey("pending_update_apk_path")
         val PHOTO_REMINDER_MINUTES = intPreferencesKey("photo_reminder_minutes")
+        val PHOTO_ALARM_SOUND = stringPreferencesKey("photo_alarm_sound")
         val BIOMETRIC_UNLOCK_ENABLED = booleanPreferencesKey("biometric_unlock_enabled")
         val SESSION_GRACE_MINUTES = intPreferencesKey("session_grace_minutes")
         val REUNION_THRESHOLD_MINUTES = intPreferencesKey("reunion_threshold_minutes")
@@ -622,6 +625,7 @@ class SettingsStore(private val context: Context) {
             pendingUpdateVersionName = p[Keys.PENDING_UPDATE_VERSION_NAME],
             pendingUpdateApkPath = p[Keys.PENDING_UPDATE_APK_PATH],
             photoReminderMinutes = p[Keys.PHOTO_REMINDER_MINUTES] ?: 15,
+            photoAlarmSound = p[Keys.PHOTO_ALARM_SOUND] ?: "",
             biometricUnlockEnabled = p[Keys.BIOMETRIC_UNLOCK_ENABLED] ?: false,
             sessionGraceMinutes = p[Keys.SESSION_GRACE_MINUTES] ?: 10,
             sessionGraceMinutesUpdatedAt = p[Keys.SESSION_GRACE_MINUTES_UPDATED_AT] ?: 0L,
@@ -696,6 +700,10 @@ class SettingsStore(private val context: Context) {
      * than duplicating validation here too. */
     suspend fun setPhotoReminderMinutes(minutes: Int) {
         context.settingsDs.edit { it[Keys.PHOTO_REMINDER_MINUTES] = minutes }
+    }
+
+    suspend fun setPhotoAlarmSound(sound: String) {
+        context.settingsDs.edit { it[Keys.PHOTO_ALARM_SOUND] = sound }
     }
 
     /** Reunion-count non-retroactivity feature: persists the user's chosen together-timer grace window -
@@ -902,7 +910,7 @@ class SettingsStore(private val context: Context) {
         sessionGraceMinutes: Int = 10, sessionGraceMinutesUpdatedAt: Long = 0L,
         reunionThresholdMinutes: Int = 60, reunionThresholdMinutesUpdatedAt: Long = 0L,
         photoReminderMinutes: Int = 15, themeMode: String = ThemeMode.SYSTEM.name,
-        quickLinksOrder: String? = null, autoUpdateCheckEnabled: Boolean = true
+        quickLinksOrder: String? = null, autoUpdateCheckEnabled: Boolean = true, photoAlarmSound: String = ""
     ) {
         context.settingsDs.edit { p ->
             p[Keys.SNOOZE_MIN] = defaultSnoozeMinutes
@@ -922,6 +930,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.REUNION_THRESHOLD_MINUTES] = reunionThresholdMinutes
             p[Keys.REUNION_THRESHOLD_MINUTES_UPDATED_AT] = reunionThresholdMinutesUpdatedAt
             p[Keys.PHOTO_REMINDER_MINUTES] = photoReminderMinutes
+            p[Keys.PHOTO_ALARM_SOUND] = photoAlarmSound
             p[Keys.THEME_MODE] = themeMode
             // Nullable, matching localDeviceId's shape above - see this function's own doc for why.
             if (quickLinksOrder != null) p[Keys.QUICK_LINKS_ORDER] = quickLinksOrder else p.remove(Keys.QUICK_LINKS_ORDER)

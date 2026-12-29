@@ -5,12 +5,15 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.ssbmedia.twogether.data.backup.BackupManager
 import com.ssbmedia.twogether.data.backup.BackupWorker
 import com.ssbmedia.twogether.data.update.UpdateChecker
+import com.ssbmedia.twogether.data.db.alarm
 import com.ssbmedia.twogether.data.update.UpdateWorker
 import com.ssbmedia.twogether.lock.AppLockManager
 import com.ssbmedia.twogether.notif.MilestoneAlarmScheduler
 import com.ssbmedia.twogether.notif.Notifications
 import com.ssbmedia.twogether.notif.ReminderSounds
 import com.ssbmedia.twogether.reminders.ReminderAlarms
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 class TwogetherApp : Application() {
@@ -61,8 +64,13 @@ class TwogetherApp : Application() {
         ServiceLocator.applicationScope.launch {
             ServiceLocator.reminderStore.state.collect {
                 ReminderAlarms.schedule(this@TwogetherApp, it)
-                ReminderSounds.prune(this@TwogetherApp, it)
+                ReminderSounds.prune(this@TwogetherApp, ReminderSounds.Kind.SHARED, it.live.map { r -> r.sound })
             }
+        }
+        ServiceLocator.applicationScope.launch {
+            combine(ServiceLocator.listCategoryRepository.observeActive(), ServiceLocator.dateIdeaRepository.observeActive()) { lists, ideas ->
+                (lists.map { it.alarm.sound } + ideas.map { it.alarm.sound }).toSet()
+            }.distinctUntilChanged().collect { ReminderSounds.prune(this@TwogetherApp, ReminderSounds.Kind.LIST, it) }
         }
         // Resumes a backup restore that got interrupted before completing (process death mid-restore) -
         // see BackupManager.restoreBackupDurable/resumePendingRestoreIfAny's docs. A no-op on every

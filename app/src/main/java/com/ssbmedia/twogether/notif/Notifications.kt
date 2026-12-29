@@ -138,6 +138,8 @@ object Notifications {
     /** Same boolean shape as EXTRA_OPEN_CAPSULES: opens the Reminders screen. */
     const val EXTRA_OPEN_REMINDERS = "open_reminders"
 
+    internal val REMINDER_VIBRATION = longArrayOf(0, 250, 250, 250)
+
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -158,7 +160,7 @@ object Notifications {
             description = "A gentle but LOUD nudge to snap a photo or check a reminder when you've been " +
                 "together a while - rings even during Do Not Disturb if you've granted that access"
             enableVibration(true)
-            vibrationPattern = longArrayOf(0, 250, 250, 250)
+            vibrationPattern = REMINDER_VIBRATION
             setBypassDnd(true)
             setSound(
                 RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_NOTIFICATION),
@@ -257,7 +259,7 @@ object Notifications {
      * a hardcoded "15 minutes". Returns true iff the reminder was actually posted, so callers don't mark
      * a one-per-session reminder as "fired" when nothing was shown (e.g. notification permission denied
      * on API 33+). */
-    fun showPhotoReminder(context: Context, minutes: Int, snoozeMinutes: Int, apart: Boolean = false): Boolean {
+    fun showPhotoReminder(context: Context, minutes: Int, snoozeMinutes: Int, sound: String, apart: Boolean = false): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
 
         val cameraIntent = Intent(context, MainActivity::class.java).apply {
@@ -307,7 +309,7 @@ object Notifications {
         // session's one-shot reminder as "fired" when nothing was actually shown.
         if (!BlePermissions.hasNotificationPermission(context)) return false
         manager.notify(REMINDER_NOTIFICATION_ID, notification)
-        AlarmRinger.start(context)
+        AlarmRinger.start(context, sound)
         return true
     }
 
@@ -334,7 +336,7 @@ object Notifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val text = if (fromPartner != null) "$fromPartner is reminding you." else "Tap Done when you've done it."
-        return postReminders(context, r.id, SHARED_REMINDER_NOTIFICATION_ID, ReminderText.label(r), text, ReminderSounds.channelFor(context, r)) {
+        return postReminders(context, r.id, SHARED_REMINDER_NOTIFICATION_ID, ReminderText.label(r), text, ReminderSounds.channelFor(context, ReminderSounds.Kind.SHARED, r.sound)) {
             addAction(0, "Done", button(ReminderReceiver.ACTION_DONE))
             addAction(0, "In ${Reminder.SNOOZE_MINUTES} min", button(ReminderReceiver.ACTION_SNOOZE))
         }
@@ -387,7 +389,7 @@ object Notifications {
      * per-item destination to deep-link to). [listId] is the idea's [ListCategory][
      * com.ssbmedia.twogether.data.db.ListCategory].id, used both for the deep-link and for the stable
      * per-idea notification id below. */
-    fun showListItemReminder(context: Context, ideaId: String, listId: String, listName: String, ideaText: String): Boolean {
+    fun showListItemReminder(context: Context, ideaId: String, listId: String, listName: String, ideaText: String, sound: String): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         if (!BlePermissions.hasNotificationPermission(context)) return false
 
@@ -401,7 +403,7 @@ object Notifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+        val notification = NotificationCompat.Builder(context, ReminderSounds.channelFor(context, ReminderSounds.Kind.LIST, sound))
             .setSmallIcon(R.drawable.ic_notification_heart)
             .setContentTitle("Idea time! 💡")
             .setContentText("\"$ideaText\" — from your $listName list")
@@ -421,7 +423,7 @@ object Notifications {
      * ProximityForegroundService.checkListReminders. One notification about the LIST as a whole,
      * independent of any per-item reminders also firing for ideas inside it (showListItemReminder
      * above). Reuses CHANNEL_REMINDERS. Tapping it opens "Our Lists" with this list expanded. */
-    fun showListReminder(context: Context, listId: String, listName: String): Boolean {
+    fun showListReminder(context: Context, listId: String, listName: String, sound: String): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         if (!BlePermissions.hasNotificationPermission(context)) return false
 
@@ -435,7 +437,7 @@ object Notifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+        val notification = NotificationCompat.Builder(context, ReminderSounds.channelFor(context, ReminderSounds.Kind.LIST, sound))
             .setSmallIcon(R.drawable.ic_notification_heart)
             .setContentTitle("Check your $listName list 💌")
             .setContentText("You've been together a while — take a look?")

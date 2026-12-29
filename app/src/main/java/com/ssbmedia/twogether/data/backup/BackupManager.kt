@@ -18,12 +18,14 @@ import com.ssbmedia.twogether.data.datastore.ThemeMode
 import com.ssbmedia.twogether.data.db.DEFAULT_LIST_ID
 import com.ssbmedia.twogether.data.db.DateIdea
 import com.ssbmedia.twogether.data.db.DayNote
+import com.ssbmedia.twogether.data.db.ListAlarm
 import com.ssbmedia.twogether.data.db.ListCategory
 import com.ssbmedia.twogether.data.db.Milestone
 import com.ssbmedia.twogether.data.db.Moment
 import com.ssbmedia.twogether.data.db.MomentNote
 import com.ssbmedia.twogether.data.db.TimeCapsule
 import com.ssbmedia.twogether.data.db.TogetherSession
+import com.ssbmedia.twogether.data.db.withAlarm
 import com.ssbmedia.twogether.data.repo.DateIdeaRepository
 import com.ssbmedia.twogether.data.repo.DayNoteRepository
 import com.ssbmedia.twogether.data.repo.MomentRepository
@@ -37,6 +39,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import com.ssbmedia.twogether.reminders.Reminder
 import com.ssbmedia.twogether.reminders.ReminderStore
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -342,6 +345,7 @@ object BackupManager {
             put("reunionThresholdMinutes", settings.reunionThresholdMinutes)
             put("reunionThresholdMinutesUpdatedAt", settings.reunionThresholdMinutesUpdatedAt)
             put("photoReminderMinutes", settings.photoReminderMinutes)
+            put("photoAlarmSound", settings.photoAlarmSound)
             put("themeMode", settings.themeMode.name)
             put("quickLinksOrder", settings.quickLinksOrder ?: JSONObject.NULL)
             put("autoUpdateCheckEnabled", settings.autoUpdateCheckEnabled)
@@ -402,6 +406,9 @@ object BackupManager {
                     // backup/restore round-trip so it doesn't silently vanish across a restore, even
                     // though it currently CAN vanish across a live partner sync.
                     put("remindAfterTogetherMinutes", d.remindAfterTogetherMinutes ?: JSONObject.NULL)
+                    put("remindDay", d.remindDay ?: JSONObject.NULL)
+                    put("remindOnlyThatDay", d.remindOnlyThatDay)
+                    put("remindSound", d.remindSound ?: JSONObject.NULL)
                 })
             }
         })
@@ -498,6 +505,9 @@ object BackupManager {
                     // Item 24 (UX-FIX-PLAN.md): same local-only-for-now field as dateIdeas' matching
                     // addition just above - see ListCategory.defaultRemindAfterTogetherMinutes' own doc.
                     put("defaultRemindAfterTogetherMinutes", c.defaultRemindAfterTogetherMinutes ?: JSONObject.NULL)
+                    put("remindDay", c.remindDay ?: JSONObject.NULL)
+                    put("remindOnlyThatDay", c.remindOnlyThatDay)
+                    put("remindSound", c.remindSound ?: JSONObject.NULL)
                 })
             }
         })
@@ -937,7 +947,8 @@ object BackupManager {
                 // validation happens the next time the settings Flow re-emits.
                 themeMode = s.optString("themeMode", ThemeMode.SYSTEM.name),
                 quickLinksOrder = s.optStringOrNull("quickLinksOrder"),
-                autoUpdateCheckEnabled = s.optBoolean("autoUpdateCheckEnabled", true)
+                autoUpdateCheckEnabled = s.optBoolean("autoUpdateCheckEnabled", true),
+                photoAlarmSound = Reminder.cleanSound(s.optString("photoAlarmSound"))
             )
 
             // Absent from older backups: leave whatever this phone has.
@@ -1155,8 +1166,12 @@ object BackupManager {
         // isPlausibleBackupUpdatedAt gate above (see its own doc for why clamping was the bug). Kept the
         // gate, not the clamp, and validated updatedAt the same way every sibling parser in this file
         // already does.
-        val remindMinutes = o.optIntOrNull("remindAfterTogetherMinutes")
-            .takeIf { DateIdeaRepository.isPlausibleReminderMinutes(it) }
+        val alarm = ListAlarm.cleaned(
+            o.optIntOrNull("remindAfterTogetherMinutes"),
+            if (o.isNull("remindDay")) null else o.optLong("remindDay", Long.MIN_VALUE),
+            o.optBoolean("remindOnlyThatDay", false),
+            o.optStringOrNull("remindSound")
+        )
         DateIdea(
             id = id,
             text = o.getString("text"),
@@ -1166,9 +1181,8 @@ object BackupManager {
             listId = o.optStringOrNull("listId") ?: DEFAULT_LIST_ID,
             done = o.optBoolean("done", false),
             updatedAt = updatedAt,
-            deleted = o.optBoolean("deleted", false),
-            remindAfterTogetherMinutes = remindMinutes
-        )
+            deleted = o.optBoolean("deleted", false)
+        ).withAlarm(alarm)
     }
 
     /** BLOCKER fix (mirrors GattSyncManager.isPlausibleWireUpdatedAt's doc): a backup zip's manifest.json
@@ -1509,16 +1523,19 @@ object BackupManager {
             // parseDateIdeas' matching field above - see its NOTE(merge) for why this uses the
             // isPlausibleBackupUpdatedAt reject-gate rather than the source branch's now-removed
             // clampBackupUpdatedAt helper.
-            val defaultRemindMinutes = o.optIntOrNull("defaultRemindAfterTogetherMinutes")
-                .takeIf { DateIdeaRepository.isPlausibleReminderMinutes(it) }
+            val alarm = ListAlarm.cleaned(
+                o.optIntOrNull("defaultRemindAfterTogetherMinutes"),
+                if (o.isNull("remindDay")) null else o.optLong("remindDay", Long.MIN_VALUE),
+                o.optBoolean("remindOnlyThatDay", false),
+                o.optStringOrNull("remindSound")
+            )
             ListCategory(
                 id = id,
                 name = o.getString("name"),
                 createdAt = o.getLong("createdAt"),
                 updatedAt = updatedAt,
-                deleted = o.optBoolean("deleted", false),
-                defaultRemindAfterTogetherMinutes = defaultRemindMinutes
-            )
+                deleted = o.optBoolean("deleted", false)
+            ).withAlarm(alarm)
         }
     }
 

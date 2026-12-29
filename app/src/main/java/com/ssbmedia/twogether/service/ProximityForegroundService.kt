@@ -17,6 +17,8 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
+import com.ssbmedia.twogether.data.db.ListAlarm
+import com.ssbmedia.twogether.data.db.alarm
 import com.ssbmedia.twogether.ServiceLocator
 import com.ssbmedia.twogether.ble.AdvertiserManager
 import com.ssbmedia.twogether.ble.BleConstants
@@ -39,6 +41,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.ZoneId
 
 /**
  * Long-running foreground service: advertises + scans BLE to detect the paired partner nearby,
@@ -929,9 +932,9 @@ class ProximityForegroundService : LifecycleService() {
         // in reading it directly here.
         if (persisted.snoozeUntil > 0L && now >= persisted.snoozeUntil) {
             val posted = if (isStillTogetherForSnoozeRing(persisted.isTogether)) {
-                Notifications.showPhotoReminder(this, settings.photoReminderMinutes, settings.defaultSnoozeMinutes)
+                Notifications.showPhotoReminder(this, settings.photoReminderMinutes, settings.defaultSnoozeMinutes, settings.photoAlarmSound)
             } else {
-                Notifications.showPhotoReminder(this, settings.photoReminderMinutes, snoozeMinutes = 0, apart = true)
+                Notifications.showPhotoReminder(this, settings.photoReminderMinutes, snoozeMinutes = 0, settings.photoAlarmSound, apart = true)
             }
             if (posted) ServiceLocator.proximityStateStore.update { it.copy(snoozeUntil = 0L) }
             return
@@ -949,7 +952,7 @@ class ProximityForegroundService : LifecycleService() {
             // lack of POST_NOTIFICATIONS) - otherwise a denied permission would burn this session's only
             // reminder for nothing, and the ticker naturally retries every 5s until permission is granted or
             // the session ends.
-            if (Notifications.showPhotoReminder(this, settings.photoReminderMinutes, settings.defaultSnoozeMinutes)) {
+            if (Notifications.showPhotoReminder(this, settings.photoReminderMinutes, settings.defaultSnoozeMinutes, settings.photoAlarmSound)) {
                 ServiceLocator.proximityStateStore.update { it.copy(reminderFiredForSession = true) }
             }
         }
@@ -960,7 +963,8 @@ class ProximityForegroundService : LifecycleService() {
      * [com.ssbmedia.twogether.data.db.DateIdea.remindAfterTogetherMinutes] and every active
      * ListCategory's own [com.ssbmedia.twogether.data.db.ListCategory.defaultRemindAfterTogetherMinutes]
      * against how long the couple has been CONTINUOUSLY together this session (persisted.
-     * continuousTogetherSince - the exact same clock checkPhotoReminder above uses), firing at most one
+     * continuousTogetherSince - the exact same clock checkPhotoReminder above uses; [ListAlarm.isDue] also applies
+     * the alarm's day, if it has one), firing at most one
      * notification per idea/list per together-session (persisted.remindersFiredForSession - see its own
      * doc for the "idea:<id>"/"list:<id>" key shape), mirroring checkPhotoReminder's own
      * fired-once-per-session pattern. A per-item reminder and its owning list's default reminder are
@@ -971,8 +975,8 @@ class ProximityForegroundService : LifecycleService() {
         if (!settings.notificationsEnabled) return
         val persisted = ServiceLocator.proximityStateStore.current()
         if (!persisted.isTogether || persisted.continuousTogetherSince <= 0L) return
-        val elapsedMillis = now - persisted.continuousTogetherSince
-        if (elapsedMillis < 0L) return
+        val zone = ZoneId.systemDefault()
+        fun isDue(alarm: ListAlarm) = alarm.isDue(persisted.continuousTogetherSince, now, zone, settings.dayStartHour)
 
         val alreadyFired = persisted.remindersFiredForSession
         val newlyFired = mutableSetOf<String>()
@@ -987,23 +991,21 @@ class ProximityForegroundService : LifecycleService() {
             // guards against. Re-checked on every tick, so an idea checked off before its threshold is
             // simply never announced, and one un-checked later becomes eligible again.
             if (!isReminderEligibleIdea(idea)) continue
-            val minutes = idea.remindAfterTogetherMinutes ?: continue
             val key = "idea:${idea.id}"
             if (key in alreadyFired) continue
-            if (!listReminderThresholdCrossed(minutes, elapsedMillis)) continue
+            if (!isDue(idea.alarm)) continue
             val list = listsById[idea.listId]
-            if (Notifications.showListItemReminder(this, idea.id, idea.listId, list?.name ?: "Our Lists", idea.text)) {
+            if (Notifications.showListItemReminder(this, idea.id, idea.listId, list?.name ?: "Our Lists", idea.text, idea.alarm.sound)) {
                 newlyFired += key
             }
         }
 
         for (list in lists) {
-            val minutes = list.defaultRemindAfterTogetherMinutes ?: continue
             val key = "list:${list.id}"
             if (key in alreadyFired) continue
             if (!listDefaultReminderHasOpenItems(list.id, ideas)) continue
-            if (!listReminderThresholdCrossed(minutes, elapsedMillis)) continue
-            if (Notifications.showListReminder(this, list.id, list.name)) {
+            if (!isDue(list.alarm)) continue
+            if (Notifications.showListReminder(this, list.id, list.name, list.alarm.sound)) {
                 newlyFired += key
             }
         }
@@ -1311,18 +1313,6 @@ class ProximityForegroundService : LifecycleService() {
          * the same unchanged result, never a re-application. */
         private fun backfilledReunionState(current: ProximityPersistedState, legacyCount: Int): ProximityPersistedState =
             if (current.reunionCountBackfilled) current else current.copy(reunionCount = legacyCount, reunionCountBackfilled = true)
-
-        /** Item 24 (UX-FIX-PLAN.md): pure decision helper for the list/list-item reminder feature -
-         * unit-tested directly (via reflection, mirroring GraceWindowAuditTest's pattern for testing a
-         * private companion function without standing up the full Android Service). True iff
-         * [elapsedTogetherMillis] (time since the current continuous together-session began - see
-         * checkListReminders) has crossed [thresholdMinutes] (the user-set "remind me X minutes after
-         * we're together" value on a DateIdea or ListCategory). A non-positive threshold never fires -
-         * defensive: the Settings/Our Lists UI dialogs already validate their own input to be positive,
-         * but this is a second, structural gate against a corrupted/hand-crafted-backup value (e.g. 0,
-         * which would otherwise fire on literally the first tick of every together-session). */
-        private fun listReminderThresholdCrossed(thresholdMinutes: Int, elapsedTogetherMillis: Long): Boolean =
-            thresholdMinutes > 0 && elapsedTogetherMillis >= thresholdMinutes * 60_000L
 
         /** Whether a DateIdea may still fire its own "remind me after we're together" alert. Deleted ideas and
          * completed (done) ideas never do: an idea that's already been checked off is finished, so reminding

@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -11,6 +12,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
+import com.ssbmedia.twogether.reminders.Reminder
 
 /**
  * Plays the photo reminder as an alarm: the alarm sound loops and the phone vibrates until [stop] is called, or
@@ -28,14 +30,28 @@ object AlarmRinger {
     private var player: MediaPlayer? = null
     private var vibrator: Vibrator? = null
 
-    /** Starts ringing. Restarts cleanly if a ring is already going. Never throws: a failed sound is logged, not fatal. */
-    fun start(context: Context) {
+    /** Starts ringing with [sound] (AppSettings.photoAlarmSound). Restarts cleanly if a ring is already going. Never throws: a failed sound is logged, not fatal. */
+    fun start(context: Context, sound: String) {
         stop()
         val app = context.applicationContext
-        val uri = RingtoneManager.getActualDefaultRingtoneUri(app, RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        if (sound != Reminder.SOUND_SILENT) {
+            // A chosen sound that was deleted or won't play must not leave the alarm silent.
+            val played = sound.isNotEmpty() && play(app, Uri.parse(sound))
+            if (!played) {
+                play(
+                    app,
+                    RingtoneManager.getActualDefaultRingtoneUri(app, RingtoneManager.TYPE_ALARM)
+                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                )
+            }
+        }
+        startVibration(app)
+        handler.postDelayed(autoStop, RING_LIMIT_MILLIS)
+    }
+
+    private fun play(app: Context, uri: Uri): Boolean {
         val mp = MediaPlayer()
-        try {
+        return try {
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
@@ -47,12 +63,12 @@ object AlarmRinger {
             mp.prepare()
             mp.start()
             player = mp
+            true
         } catch (e: Exception) {
             Log.w(TAG, "Could not start the alarm sound", e)
             mp.release()
+            false
         }
-        startVibration(app)
-        handler.postDelayed(autoStop, RING_LIMIT_MILLIS)
     }
 
     /** Silences the ring and stops vibration. Safe to call when nothing is ringing. */

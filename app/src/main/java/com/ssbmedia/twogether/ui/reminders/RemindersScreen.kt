@@ -1,11 +1,6 @@
 package com.ssbmedia.twogether.ui.reminders
 
-import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -43,7 +38,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -63,7 +57,6 @@ import com.ssbmedia.twogether.data.datastore.PairingInfo
 import com.ssbmedia.twogether.data.datastore.ProximityPersistedState
 import com.ssbmedia.twogether.events.AppEvents
 import com.ssbmedia.twogether.notif.Notifications
-import com.ssbmedia.twogether.notif.ReminderSounds
 import com.ssbmedia.twogether.reminders.RemindWhen
 import com.ssbmedia.twogether.reminders.RemindWho
 import com.ssbmedia.twogether.reminders.Reminder
@@ -75,13 +68,13 @@ import com.ssbmedia.twogether.reminders.ReminderText
 import com.ssbmedia.twogether.ui.components.DatePickerField
 import com.ssbmedia.twogether.ui.components.SimpleViewModelFactory
 import com.ssbmedia.twogether.ui.components.TimePickerField
+import com.ssbmedia.twogether.ui.components.rememberSoundPicker
+import com.ssbmedia.twogether.ui.components.soundName
 import com.ssbmedia.twogether.util.RelativeTime
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -382,31 +375,10 @@ private fun ReminderEditor(
 
 @Composable
 private fun SoundPicker(r: Reminder, name: String, onChange: (Reminder) -> Unit) {
-    val context = LocalContext.current
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val data = result.data
-        if (result.resultCode == Activity.RESULT_OK && data != null) onChange(r.copy(sound = ReminderSounds.fromPicker(data)))
-    }
+    val pick = rememberSoundPicker("Reminder sound", r.sound) { onChange(r.copy(sound = it)) }
     Label("Sound")
-    OutlinedButton(
-        onClick = {
-            try {
-                picker.launch(ReminderSounds.pickerIntent(r.sound))
-            } catch (e: ActivityNotFoundException) {
-                Toast.makeText(context, "This phone has no sound picker", Toast.LENGTH_LONG).show()
-            }
-        },
-        modifier = Modifier.fillMaxWidth()
-    ) { Text(soundName(r.sound)) }
+    OutlinedButton(onClick = pick, modifier = Modifier.fillMaxWidth()) { Text(soundName(r.sound)) }
     if (r.who == RemindWho.BOTH) Hint("This is the sound on your phone. $name picks their own.")
-}
-
-/** Looked up off the main thread, since it reads storage. */
-@Composable
-private fun soundName(sound: String): String {
-    val context = LocalContext.current
-    val label by produceState("", sound) { value = withContext(Dispatchers.IO) { ReminderSounds.name(context, sound) } }
-    return label
 }
 
 @Composable

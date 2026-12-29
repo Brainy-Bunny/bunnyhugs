@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
@@ -27,6 +30,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -47,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,18 +64,30 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ssbmedia.twogether.ServiceLocator
+import com.ssbmedia.twogether.data.datastore.AppSettings
 import com.ssbmedia.twogether.data.db.DEFAULT_LIST_ID
 import com.ssbmedia.twogether.data.db.DateIdea
+import com.ssbmedia.twogether.data.db.ListAlarm
 import com.ssbmedia.twogether.data.db.ListCategory
+import com.ssbmedia.twogether.data.db.alarm
 import com.ssbmedia.twogether.events.AppEvents
+import com.ssbmedia.twogether.stats.StatsCalculator
+import com.ssbmedia.twogether.ui.components.DatePickerField
 import com.ssbmedia.twogether.ui.components.EmptyState
 import com.ssbmedia.twogether.ui.components.SimpleViewModelFactory
+import com.ssbmedia.twogether.ui.components.rememberSoundPicker
+import com.ssbmedia.twogether.ui.components.soundName
+import com.ssbmedia.twogether.util.DateFormats
 import com.ssbmedia.twogether.util.RelativeTime
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * "Our Lists": what used to be one flat global "Date Ideas" checklist is now any number of named,
@@ -166,18 +184,21 @@ class OurListsViewModel : ViewModel() {
         scheduleAutoSyncIfTogether()
     }
 
-    /** Item 24 (UX-FIX-PLAN.md): sets (or clears, via null) this idea's own "remind me X minutes after
-     * we're together" reminder. Deliberately does NOT call scheduleAutoSyncIfTogether() like the other
-     * mutators above - this field is currently local-only (see DateIdea.remindAfterTogetherMinutes' own
-     * doc), so requesting a sync here wouldn't actually carry the change to the partner's phone. */
-    fun setIdeaReminder(idea: DateIdea, minutes: Int?) {
-        viewModelScope.launch { ServiceLocator.dateIdeaRepository.setReminder(idea, minutes) }
+    /** Alarms stay on this phone, so unlike the changes above these don't ask for a sync. */
+    fun setIdeaAlarm(idea: DateIdea, alarm: ListAlarm) = viewModelScope.launch {
+        ServiceLocator.dateIdeaRepository.setAlarm(idea, alarm)
+        if (alarm.day != idea.remindDay || alarm.onlyThatDay != idea.remindOnlyThatDay) allowRingAgain("idea:${idea.id}")
     }
 
-    /** Item 24 (UX-FIX-PLAN.md): sets (or clears) a list's own default reminder - same local-only
-     * reasoning as setIdeaReminder above. */
-    fun setListDefaultReminder(list: ListCategory, minutes: Int?) {
-        viewModelScope.launch { ServiceLocator.listCategoryRepository.setDefaultReminder(list, minutes) }
+    fun setListAlarm(list: ListCategory, alarm: ListAlarm) = viewModelScope.launch {
+        ServiceLocator.listCategoryRepository.setAlarm(list, alarm)
+        if (alarm.day != list.remindDay || alarm.onlyThatDay != list.remindOnlyThatDay) allowRingAgain("list:${list.id}")
+    }
+
+    /** An alarm rings once per time together. Moved to another day, it has to be able to ring on that day even if
+     * the couple never part in between. */
+    private suspend fun allowRingAgain(key: String) {
+        ServiceLocator.proximityStateStore.update { it.copy(remindersFiredForSession = it.remindersFiredForSession - key) }
     }
 
     /** Asks the proximity service (which owns the live BLE/GATT connection) to sync right now. */
@@ -215,10 +236,10 @@ fun OurListsScreen(
     // UX-FIX-PLAN.md Phase 3 item 19: rename affordances for both a whole list and a single idea.
     var pendingRenameIdea by remember { mutableStateOf<DateIdea?>(null) }
     var pendingRenameList by remember { mutableStateOf<ListCategory?>(null) }
-    // Item 24 (UX-FIX-PLAN.md): which idea/list a reminder-setting dialog is currently open for - only
-    // one of these two is ever non-null at a time, mirroring pendingDelete/pendingDeleteList's shape.
-    var pendingReminderIdea by remember { mutableStateOf<DateIdea?>(null) }
-    var pendingReminderList by remember { mutableStateOf<ListCategory?>(null) }
+    // Which idea or list the alarm dialog is open for. Ids, saved, because choosing a sound leaves the app and
+    // the dialog has to survive the PIN lock.
+    var alarmIdeaId by rememberSaveable { mutableStateOf<String?>(null) }
+    var alarmListId by rememberSaveable { mutableStateOf<String?>(null) }
     // Per-list UI state, keyed by ListCategory.id - each card's own expansion and its own independent
     // "show completed" toggle, exactly mirroring the single global `showCompleted` the old flat screen
     // had, just one map entry per list instead of one screen-wide bool.
@@ -362,7 +383,7 @@ fun OurListsScreen(
                             },
                             onDeleteClick = { pendingDeleteList = list },
                             onRenameClick = { pendingRenameList = list },
-                            onReminderClick = { pendingReminderList = list },
+                            onReminderClick = { alarmListId = list.id },
                             onAddIdea = { text -> vm.add(text, list.id) },
                             activeIdeas = activeIdeas,
                             completedIdeas = completedIdeas,
@@ -377,7 +398,7 @@ fun OurListsScreen(
                             onToggleIdea = { idea -> vm.toggleDone(idea) },
                             onDeleteIdea = { idea -> pendingDelete = idea },
                             onRenameIdea = { idea -> pendingRenameIdea = idea },
-                            onReminderIdeaClick = { idea -> pendingReminderIdea = idea }
+                            onReminderIdeaClick = { idea -> alarmIdeaId = idea.id }
                         )
                     }
                 }
@@ -434,21 +455,21 @@ fun OurListsScreen(
         )
     }
 
-    pendingReminderIdea?.let { idea ->
-        ReminderMinutesDialog(
+    ideas.find { it.id == alarmIdeaId }?.let { idea ->
+        ListAlarmDialog(
             title = "Remind me about this idea",
-            current = idea.remindAfterTogetherMinutes,
-            onDismiss = { pendingReminderIdea = null },
-            onSave = { minutes -> vm.setIdeaReminder(idea, minutes); pendingReminderIdea = null }
+            current = idea.alarm,
+            onDismiss = { alarmIdeaId = null },
+            onSave = { vm.setIdeaAlarm(idea, it); alarmIdeaId = null }
         )
     }
 
-    pendingReminderList?.let { list ->
-        ReminderMinutesDialog(
+    lists.find { it.id == alarmListId }?.let { list ->
+        ListAlarmDialog(
             title = "Remind me about \"${list.name}\"",
-            current = list.defaultRemindAfterTogetherMinutes,
-            onDismiss = { pendingReminderList = null },
-            onSave = { minutes -> vm.setListDefaultReminder(list, minutes); pendingReminderList = null }
+            current = list.alarm,
+            onDismiss = { alarmListId = null },
+            onSave = { vm.setListAlarm(list, it); alarmListId = null }
         )
     }
 }
@@ -536,6 +557,7 @@ private fun ListCategoryCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    AlarmSummary(list.alarm)
                 }
                 // Reminder stays a direct icon because its tint shows, at a glance, whether a reminder is
                 // already set (Item 24: "remind me about this list every X+ min together"). Rename and
@@ -740,11 +762,14 @@ private fun DateIdeaRow(
                     modifier = Modifier.weight(1f).clickable(onClick = onRename)
                 ) {
                     Checkbox(checked = idea.done, onCheckedChange = { onToggle() })
-                    Text(
-                        text = idea.text,
-                        textDecoration = if (idea.done) TextDecoration.LineThrough else null,
-                        style = MaterialTheme.typography.bodyLarge
-                    )
+                    Column {
+                        Text(
+                            text = idea.text,
+                            textDecoration = if (idea.done) TextDecoration.LineThrough else null,
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        if (!idea.done) AlarmSummary(idea.alarm)
+                    }
                 }
                 // Item 24 (UX-FIX-PLAN.md): "remind me about this specific idea X minutes after we're
                 // together" - tinted primary when set, same visual convention as the list-level reminder
@@ -761,27 +786,34 @@ private fun DateIdeaRow(
     }
 }
 
-/** Item 24 (UX-FIX-PLAN.md): shared "set/clear a reminder" dialog for both a single idea
- * (OurListsScreen's pendingReminderIdea) and a whole list's default (pendingReminderList) - same simple
- * numeric-input style as CapsulesScreen's AddCapsuleDialog "hours" field. Blank input clears the
- * reminder (saves null); [current] pre-fills the field with whatever's already set, if anything. */
+/** Sets or clears the alarm of an idea or a whole list. Blank minutes mean no alarm. */
 @Composable
-private fun ReminderMinutesDialog(title: String, current: Int?, onDismiss: () -> Unit, onSave: (Int?) -> Unit) {
-    var text by remember { mutableStateOf(current?.toString() ?: "") }
+private fun ListAlarmDialog(title: String, current: ListAlarm, onDismiss: () -> Unit, onSave: (ListAlarm) -> Unit) {
+    val dayStartHour by remember { ServiceLocator.settingsStore.settings.map { it.dayStartHour } }
+        .collectAsState(AppSettings.DEFAULT_DAY_START_HOUR)
+    val today = StatsCalculator.logicalDayOf(System.currentTimeMillis(), ZoneId.systemDefault(), dayStartHour)
+    var text by rememberSaveable { mutableStateOf(current.minutes?.toString() ?: "") }
+    var day by rememberSaveable { mutableStateOf(current.day) }
+    var onlyThatDay by rememberSaveable { mutableStateOf(current.onlyThatDay) }
+    var sound by rememberSaveable { mutableStateOf(current.sound) }
+    val pickSound = rememberSoundPicker("Alarm sound", sound) { sound = it }
+
     val parsed = text.toIntOrNull()
     val maxMinutes = com.ssbmedia.twogether.data.repo.DateIdeaRepository.MAX_REMIND_AFTER_TOGETHER_MINUTES
+    val alarm = if (parsed == null) ListAlarm() else ListAlarm(parsed, day, onlyThatDay, sound)
     val error: String? = when {
-        text.isBlank() -> null // blank = clear the reminder, always valid
+        text.isBlank() -> null // blank = clear the alarm, always valid
         parsed == null -> "Enter a valid number of minutes"
         parsed <= 0 -> "Must be greater than zero"
-        parsed > maxMinutes -> "Keep it under $maxMinutes minutes"
+        parsed > maxMinutes -> "Keep it to $maxMinutes minutes or less"
+        alarm.isOver(today) -> "That day has already passed. Pick a later one."
         else -> null
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     "Remind me this many minutes after we're together (leave blank to turn off).",
                     style = MaterialTheme.typography.bodySmall
@@ -791,19 +823,64 @@ private fun ReminderMinutesDialog(title: String, current: Int?, onDismiss: () ->
                     onValueChange = { text = it.filter { c -> c.isDigit() }.take(5) },
                     placeholder = { Text("e.g. 120") },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    modifier = Modifier.fillMaxWidth()
                 )
+                Text("Which day", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = day == null, onClick = { day = null; onlyThatDay = false }, label = { Text("Any day") })
+                    FilterChip(
+                        selected = day != null && !onlyThatDay,
+                        onClick = { day = day ?: today.toEpochDay(); onlyThatDay = false },
+                        label = { Text("From a date on") }
+                    )
+                    FilterChip(
+                        selected = day != null && onlyThatDay,
+                        onClick = { day = day ?: today.toEpochDay(); onlyThatDay = true },
+                        label = { Text("Only on one date") }
+                    )
+                }
+                day?.let { d ->
+                    DatePickerField(
+                        label = if (onlyThatDay) "Only on" else "From",
+                        date = LocalDate.ofEpochDay(d),
+                        onDateChange = { day = it.toEpochDay() }
+                    )
+                    Text(
+                        (if (onlyThatDay) "Rings only on this date." else "Rings each time you're together, starting on this date.") +
+                            " A day starts at ${DateFormats.formatTime(LocalTime.of(dayStartHour, 0))}, and minutes together before that don't count.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Text("Sound", style = MaterialTheme.typography.labelLarge)
+                OutlinedButton(onClick = pickSound, modifier = Modifier.fillMaxWidth()) { Text(soundName(sound)) }
+                Text("The alarm and its sound are only for this phone.", style = MaterialTheme.typography.bodySmall)
                 error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = error == null, onClick = { onSave(text.toIntOrNull()) }) { Text("Save") }
+            TextButton(enabled = error == null, onClick = { onSave(alarm) }) { Text("Save") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
+    )
+}
+
+/** The alarm in words, under the list or idea it belongs to. Nothing if there's none. */
+@Composable
+private fun AlarmSummary(alarm: ListAlarm) {
+    val minutes = alarm.minutes ?: return
+    val date = alarm.day?.let { DateFormats.formatDateLong(LocalDate.ofEpochDay(it)) }
+    Text(
+        text = "🔔 After $minutes min together" + when {
+            date == null -> ""
+            alarm.onlyThatDay -> ", only on $date"
+            else -> ", from $date"
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
 

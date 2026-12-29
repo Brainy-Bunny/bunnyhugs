@@ -36,11 +36,15 @@ a shared space for date ideas, memories, and streaks.
   that runs past midnight still counts as one day.
 - **Calendar** — a month view with your together-days highlighted.
 - **Photo reminder** — after 15 minutes continuously together, a gentle nudge
-  to snap a photo (snoozable to any length you want).
+  to snap a photo (snoozable to any length you want). Pick its alarm sound in
+  Settings.
 - **Our Moments** — the photo gallery, grouped by day, plus a "memory of the
   day" throwback card on Home.
 - **Date Ideas** — a shared checklist that syncs between your two phones
-  whenever you're together (fully offline, peer-to-peer over Bluetooth).
+  whenever you're together (fully offline, peer-to-peer over Bluetooth). Tap the
+  bell on a list or idea to be reminded once you've been together a chosen
+  number of minutes: any day, from a date on, or only on one date, with its own
+  sound. These alarms stay on the phone you set them on.
 - **Time Capsules** — write a note that unlocks once you've spent a chosen
   number of hours together.
 - **Badges** — milestones for hours, streaks, and reunions, each with an

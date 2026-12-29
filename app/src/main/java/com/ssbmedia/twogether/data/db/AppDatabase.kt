@@ -20,7 +20,9 @@ import java.util.UUID
     //
     // v12 -> v13, UX-FIX-PLAN.md Phase 4 item 25: adds the new day_notes table (see MIGRATION_12_13
     // below and DayNote's own doc).
-    version = 13,
+    //
+    // v13 -> v14: a day and a sound for list alarms (see MIGRATION_13_14).
+    version = 14,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -368,6 +370,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v13 -> v14: the day and sound of a list or idea alarm (see [ListAlarm]). Existing alarms keep ringing on
+         * any day with the default sound. The DEFAULT 0 has to match the entities' own defaultValue. */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in listOf("date_ideas", "list_categories")) {
+                    db.execSQL("ALTER TABLE $table ADD COLUMN remindDay INTEGER")
+                    db.execSQL("ALTER TABLE $table ADD COLUMN remindOnlyThatDay INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE $table ADD COLUMN remindSound TEXT")
+                }
+            }
+        }
+
         /**
          * Seeds the default "Date Ideas" list (id == DEFAULT_LIST_ID) for a genuinely BRAND-NEW install -
          * i.e. no pre-existing database file at all, so Room creates the schema fresh at the CURRENT
@@ -398,7 +412,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "twogether.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
                     .addCallback(SEED_DEFAULT_LIST_CALLBACK)
                     // Safety net only for a FUTURE schema version we didn't write a real migration for -
                     // the 1->2 and 2->3 paths above are always handled for real, so existing users'

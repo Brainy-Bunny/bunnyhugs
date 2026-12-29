@@ -1,5 +1,6 @@
 package com.ssbmedia.twogether.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import java.util.UUID
@@ -56,7 +57,14 @@ data class DateIdea(
      * DateIdeaRepository.mergeRemote is careful to preserve this device's own local value across an
      * otherwise-legitimate sync merge of some OTHER field, rather than let the wire's always-null value
      * silently clobber it. */
-    val remindAfterTogetherMinutes: Int? = null
+    val remindAfterTogetherMinutes: Int? = null,
+    /** With the minutes above: the day this alarm waits for, as an epoch day. Null rings on any day. This and the
+     * two fields below are local-only too. Read and write them together through [ListAlarm]. */
+    val remindDay: Long? = null,
+    /** True rings only on [remindDay], false rings from that day on. */
+    @ColumnInfo(defaultValue = "0") val remindOnlyThatDay: Boolean = false,
+    /** Same values as Reminder.sound; null is the default sound. */
+    val remindSound: String? = null
 )
 
 /**
@@ -81,7 +89,14 @@ data class ListCategory(
      * per-item [DateIdea.remindAfterTogetherMinutes] reminders also firing for ideas inside it. Null
      * means "no default reminder for this list". Same local-only-for-now caveat as
      * DateIdea.remindAfterTogetherMinutes - see its own doc. */
-    val defaultRemindAfterTogetherMinutes: Int? = null
+    val defaultRemindAfterTogetherMinutes: Int? = null,
+    /** With the minutes above: the day this alarm waits for, as an epoch day. Null rings on any day. This and the
+     * two fields below are local-only too. Read and write them together through [ListAlarm]. */
+    val remindDay: Long? = null,
+    /** True rings only on [remindDay], false rings from that day on. */
+    @ColumnInfo(defaultValue = "0") val remindOnlyThatDay: Boolean = false,
+    /** Same values as Reminder.sound; null is the default sound. */
+    val remindSound: String? = null
 )
 
 @Entity(tableName = "time_capsules")

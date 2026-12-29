@@ -76,6 +76,8 @@ import com.ssbmedia.twogether.lock.AppLockManager
 import com.ssbmedia.twogether.lock.BiometricGate
 import com.ssbmedia.twogether.lock.PinUtil
 import com.ssbmedia.twogether.ui.components.SimpleViewModelFactory
+import com.ssbmedia.twogether.ui.components.rememberSoundPicker
+import com.ssbmedia.twogether.ui.components.soundName
 import com.ssbmedia.twogether.ui.onboarding.emojiOptions
 import com.ssbmedia.twogether.ui.update.UpdateInstallActivity
 import com.ssbmedia.twogether.util.DateFormats
@@ -97,6 +99,10 @@ class SettingsViewModel : ViewModel() {
     /** Item 24 (UX-FIX-PLAN.md): the "Photo reminder interval" row's Change dialog calls this. */
     fun setPhotoReminderMinutes(minutes: Int) {
         viewModelScope.launch { ServiceLocator.settingsStore.setPhotoReminderMinutes(minutes) }
+    }
+
+    fun setPhotoAlarmSound(sound: String) {
+        viewModelScope.launch { ServiceLocator.settingsStore.setPhotoAlarmSound(sound) }
     }
 
     /** The "Snooze length" row's Change dialog calls this. */
@@ -458,6 +464,10 @@ fun SettingsScreen(onBack: () -> Unit, onUnpaired: () -> Unit, onOpenManualEntri
                 // pattern as the rows around it.
                 SettingsRow(label = "Photo reminder interval", subtitle = "${settings.photoReminderMinutes} minutes") {
                     TextButton(onClick = { showPhotoReminderDialog = true }) { Text("Change") }
+                }
+                val pickPhotoSound = rememberSoundPicker("Photo alarm sound", settings.photoAlarmSound, forAlarm = true, onPick = vm::setPhotoAlarmSound)
+                SettingsRow(label = "Photo alarm sound", subtitle = soundName(settings.photoAlarmSound)) {
+                    TextButton(onClick = pickPhotoSound) { Text("Change") }
                 }
                 SettingsRow(label = "Snooze length", subtitle = "${settings.defaultSnoozeMinutes} minutes") {
                     TextButton(onClick = { showSnoozeDialog = true }) { Text("Change") }

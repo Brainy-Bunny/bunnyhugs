@@ -3,14 +3,15 @@ package com.ssbmedia.twogether.audit
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.ssbmedia.twogether.data.db.AppDatabase
 import com.ssbmedia.twogether.data.db.DateIdea
+import com.ssbmedia.twogether.data.db.ListAlarm
 import com.ssbmedia.twogether.data.db.ListCategory
 import com.ssbmedia.twogether.data.repo.DateIdeaRepository
-import com.ssbmedia.twogether.service.ProximityForegroundService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
 
@@ -26,9 +27,7 @@ import org.mockito.Mockito.mockingDetails
  *    give, just via Mockito instead of a real SQLite file - this project already leans on Mockito+mocked
  *    Android/Room types elsewhere, see GattSyncMergeSecurityAuditTest's own doc for why).
  *  - The pure "has the reminder threshold been crossed yet" decision helper
- *    (ProximityForegroundService.listReminderThresholdCrossed), unit-tested directly via reflection -
- *    mirrors GraceWindowAuditTest's established pattern for testing a private companion function without
- *    standing up the full Android Service.
+ *    (ListAlarm.isDue without a day; ListAlarmTest covers days).
  *  - DateIdeaRepository.isPlausibleReminderMinutes, the shared bound BackupManager's untrusted-ingestion
  *    parser and the Settings/Our Lists UI dialogs both enforce.
  *  - A plain entity-level round-trip (default value + copy()) for the two new nullable Int fields, since
@@ -73,16 +72,10 @@ class ListReminderAuditTest {
         assertFalse(listCategoriesStatement.contains("NOT NULL"))
     }
 
-    // ---------- listReminderThresholdCrossed (pure decision helper) ----------
+    // ---------- ListAlarm.isDue without a day (pure decision helper) ----------
 
-    private fun thresholdCrossed(thresholdMinutes: Int, elapsedMillis: Long): Boolean {
-        val companion = ProximityForegroundService.Companion
-        val method = companion.javaClass.getDeclaredMethod(
-            "listReminderThresholdCrossed", Int::class.javaPrimitiveType, Long::class.javaPrimitiveType
-        )
-        method.isAccessible = true
-        return method.invoke(companion, thresholdMinutes, elapsedMillis) as Boolean
-    }
+    private fun thresholdCrossed(thresholdMinutes: Int, elapsedMillis: Long): Boolean =
+        ListAlarm(thresholdMinutes).isDue(togetherSince = 1_000L, now = 1_000L + elapsedMillis, ZoneId.of("UTC"), dayStartHour = 4)
 
     @Test
     fun `not yet crossed just before the threshold`() {

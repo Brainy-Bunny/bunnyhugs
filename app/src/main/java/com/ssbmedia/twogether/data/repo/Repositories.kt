@@ -13,6 +13,7 @@ import com.ssbmedia.twogether.data.db.DateIdea
 import com.ssbmedia.twogether.data.db.DateIdeaDao
 import com.ssbmedia.twogether.data.db.DayNote
 import com.ssbmedia.twogether.data.db.DayNoteDao
+import com.ssbmedia.twogether.data.db.ListAlarm
 import com.ssbmedia.twogether.data.db.ListCategory
 import com.ssbmedia.twogether.data.db.ListCategoryDao
 import com.ssbmedia.twogether.data.db.Milestone
@@ -25,6 +26,8 @@ import com.ssbmedia.twogether.data.db.TimeCapsule
 import com.ssbmedia.twogether.data.db.TimeCapsuleDao
 import com.ssbmedia.twogether.data.db.TogetherSession
 import com.ssbmedia.twogether.data.db.TogetherSessionDao
+import com.ssbmedia.twogether.data.db.alarm
+import com.ssbmedia.twogether.data.db.withAlarm
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 import java.util.UUID
@@ -236,8 +239,8 @@ class DateIdeaRepository(private val dao: DateIdeaDao) {
     /** Item 24 (UX-FIX-PLAN.md): sets (or clears, via null) this idea's own "remind me X minutes after
      * we're together" reminder - see DateIdea.remindAfterTogetherMinutes' own doc for why this is
      * currently local-only (not yet wired through GattSyncManager's wire protocol). */
-    suspend fun setReminder(idea: DateIdea, minutes: Int?) {
-        dao.upsert(idea.copy(remindAfterTogetherMinutes = minutes, updatedAt = System.currentTimeMillis()))
+    suspend fun setAlarm(idea: DateIdea, alarm: ListAlarm) {
+        dao.upsert(idea.withAlarm(alarm).copy(updatedAt = System.currentTimeMillis()))
     }
 
     /** Last-write-wins merge of a remote list of ideas into local storage, by id + updatedAt.
@@ -267,7 +270,7 @@ class DateIdeaRepository(private val dao: DateIdeaDao) {
         val toUpsert = remote.mapNotNull { r ->
             val l = local[r.id] ?: return@mapNotNull r
             if (r.updatedAt <= l.updatedAt || r.sameContentAs(l)) return@mapNotNull null
-            r.copy(remindAfterTogetherMinutes = l.remindAfterTogetherMinutes)
+            r.withAlarm(l.alarm)
         }
         if (toUpsert.isNotEmpty()) dao.upsertAll(toUpsert)
     }
@@ -1070,8 +1073,8 @@ class ListCategoryRepository(
     /** Item 24 (UX-FIX-PLAN.md): sets (or clears, via null) this list's own default "remind me X minutes
      * after we're together" reminder - see ListCategory.defaultRemindAfterTogetherMinutes' own doc for
      * why this is currently local-only (not yet wired through GattSyncManager's wire protocol). */
-    suspend fun setDefaultReminder(category: ListCategory, minutes: Int?) {
-        dao.upsert(category.copy(defaultRemindAfterTogetherMinutes = minutes, updatedAt = System.currentTimeMillis()))
+    suspend fun setAlarm(category: ListCategory, alarm: ListAlarm) {
+        dao.upsert(category.withAlarm(alarm).copy(updatedAt = System.currentTimeMillis()))
     }
 
     /** Union+tombstone merge by id + updatedAt, same LWW shape as MilestoneRepository.mergeRemote - these
@@ -1110,10 +1113,7 @@ class ListCategoryRepository(
             // default list's position would diverge again on the first rename. Also carry forward the
             // locally-set defaultRemindAfterTogetherMinutes - see DateIdeaRepository.mergeRemote's
             // matching doc for why (not part of the wire protocol yet).
-            r.copy(
-                createdAt = minOf(l.createdAt, r.createdAt),
-                defaultRemindAfterTogetherMinutes = l.defaultRemindAfterTogetherMinutes
-            )
+            r.withAlarm(l.alarm).copy(createdAt = minOf(l.createdAt, r.createdAt))
         }
         if (toUpsert.isNotEmpty()) dao.upsertAll(toUpsert)
     }
